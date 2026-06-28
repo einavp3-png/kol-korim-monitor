@@ -40,8 +40,6 @@ jobs:
           SMTP_PORT: '587'
           SMTP_USER: ${{ secrets.HOUSING_SMTP_USER }}
           SMTP_PASS: ${{ secrets.HOUSING_SMTP_PASS }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.HOUSING_TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.HOUSING_TELEGRAM_CHAT_ID }}
         run: |
           # סיכום יומי ב-17:00 UTC או כשמופעל ידנית עם daily=true
           HOUR=$(date -u +%H)

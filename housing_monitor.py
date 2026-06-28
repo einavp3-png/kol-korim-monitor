@@ -411,7 +411,6 @@ def run(daily_summary: bool = False):
 
     if new_items:
         send_email(new_items, daily_summary=daily_summary)
-        send_telegram(new_items, daily_summary=daily_summary)
     elif daily_summary:
         logger.info('סיכום יומי — אין מודעות חדשות, לא שולחים')
     else:
