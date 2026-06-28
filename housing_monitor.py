@@ -242,7 +242,11 @@ def send_email(new_listings: list, daily_summary: bool = False):
 
         price_str = f'{l["price"]:,} ₪/חודש' if l['price'] else 'מחיר לא צוין'
         entry_str = l['entry_date'] if l['entry_date'] else 'לא צוין / גמיש'
-        link_str  = f'<a href="{l["link"]}" style="color:#0066cc">לצפייה במודעה ←</a>' if l['link'] else ''
+        link_str  = (
+            f'<a href="{l["link"]}" style="display:inline-block;background:#0066cc;color:#fff;'
+            f'padding:8px 18px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:bold">'
+            f'לצפייה במודעה ביד2 ←</a>'
+        ) if l['link'] else ''
 
         html_parts.append(f"""
         <div style="border:1px solid #ddd;border-radius:8px;padding:16px;margin-bottom:16px;font-family:Arial,sans-serif;direction:rtl">
