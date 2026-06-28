@@ -274,26 +274,97 @@ function markMsgProcessed(sheet, msgId, callNumber) {
 }
 
 function downloadLinkedDocuments(html, folder) {
-  var linkPattern = /href=["']([^"']+\.(pdf|doc|docx|xls|xlsx))["'][^>]*>([^<]*(?:נספח|קריטריונים|הוראות|טופס|מסמך|criteria|annex)[^<]*)</gi;
-  var matches;
+  // מוריד את כל קישורי המסמכים — PDF, Word, Excel, וגם קישורים עם מילות מפתח
+  var urlsFound = {};
+
+  // שלב 1: כל קישור שמסתיים בסיומת מסמך
+  var extPattern = /href=["']([^"']+\.(pdf|doc|docx|xls|xlsx))["']/gi;
+  var m;
+  while ((m = extPattern.exec(html)) !== null) {
+    var u = m[1];
+    if (/^https?:\/\//i.test(u)) urlsFound[u] = true;
+  }
+
+  // שלב 2: קישורים שהטקסט שלהם מכיל מילות מפתח (גם אם אין סיומת ברורה)
+  var kwPattern = /href=["']([^"']+)["'][^>]*>([^<]*(?:נספח|קריטריונים|הוראות|טופס|מסמך|criteria|annex)[^<]*)</gi;
+  while ((m = kwPattern.exec(html)) !== null) {
+    var u2 = m[1];
+    if (/^https?:\/\//i.test(u2)) urlsFound[u2] = true;
+  }
+
   var downloaded = 0;
-  while ((matches = linkPattern.exec(html)) !== null && downloaded < 10) {
-    var url = matches[1];
-    if (!/^https?:\/\//i.test(url)) continue;
+  for (var url in urlsFound) {
+    if (downloaded >= 15) break;
     try {
       var resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
       if (resp.getResponseCode() === 200) {
-        var blob = resp.getBlob();
-        var fname = url.split('/').pop().split('?')[0] || ('document_' + downloaded + '.pdf');
-        blob.setName(decodeURIComponent(fname));
+        var blob  = resp.getBlob();
+        var fname = decodeURIComponent(url.split('/').pop().split('?')[0]) || ('document_' + downloaded + '.pdf');
+        blob.setName(fname);
         folder.createFile(blob);
         downloaded++;
-        Logger.log('הורד: ' + fname);
+        Logger.log('הורד: ' + fname + ' מ-' + url);
+      } else {
+        Logger.log('HTTP ' + resp.getResponseCode() + ' מ-' + url);
       }
     } catch(err) {
       Logger.log('שגיאת הורדה מ-' + url + ': ' + err);
     }
   }
+  Logger.log('downloadLinkedDocuments: הורדו ' + downloaded + ' קבצים');
+}
+
+/**
+ * חוזר על כל המיילים הקיימים ומוריד קבצים לתיקיות Drive שעדיין ריקות
+ * הרץ אחרי תיקון downloadLinkedDocuments
+ */
+function redownloadMissingDocuments() {
+  Logger.log('=== redownloadMissingDocuments ===');
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('קולות קוראים');
+  if (!sheet || sheet.getLastRow() <= 1) { Logger.log('אין נתונים'); return; }
+
+  var data = sheet.getDataRange().getValues();
+
+  for (var i = 1; i < data.length; i++) {
+    var row        = data[i];
+    var callNumber = String(row[COL.CALL_NUMBER]   || '').trim();
+    var folderId   = String(row[COL.DRIVE_FOLDER]  || '').trim();
+    var msgIds     = String(row[COL.PROCESSED_IDS] || '').trim();
+
+    if (!folderId || !msgIds) continue;
+
+    // בדוק אם התיקייה ריקה
+    var folder = DriveApp.getFolderById(folderId);
+    var files  = folder.getFiles();
+    if (files.hasNext()) {
+      Logger.log('דולג (יש קבצים): ' + callNumber);
+      continue;
+    }
+
+    // חפש את המיילים לפי מזהים
+    var ids = msgIds.split(',');
+    Logger.log('מחפש מסמכים עבור: ' + callNumber + ' (' + ids.length + ' מיילים)');
+    for (var j = 0; j < ids.length; j++) {
+      try {
+        var msg  = GmailApp.getMessageById(ids[j].trim());
+        var html = msg.getBody();
+
+        // הורד קבצים מצורפים
+        var attachments = msg.getAttachments();
+        for (var a = 0; a < attachments.length; a++) {
+          try { folder.createFile(attachments[a]); } catch(e) {}
+        }
+
+        // הורד קישורים
+        downloadLinkedDocuments(html, folder);
+      } catch(err) {
+        Logger.log('שגיאה בטיפול במייל ' + ids[j] + ': ' + err);
+      }
+    }
+    Utilities.sleep(1000);
+  }
+  Logger.log('=== סיום redownloadMissingDocuments ===');
 }
 
 // ───────── KKL / CALL PAGE SCRAPING ─────────
