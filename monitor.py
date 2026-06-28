@@ -9,6 +9,13 @@ LOG_FILE = Path(__file__).parent / 'data' / 'monitor.log'
 SENDER_EMAIL = 'info@kolmagen.co.il'
 SCAN_INTERVAL_MINUTES = 15
 CHECK_DAYS_BACK = 30
+ALERT_EMAIL = 'office@kshomron.co.il'
+URGENT_DAYS_THRESHOLD = 7  # מועד הגשה תוך כמה ימים נחשב דחוף
+
+URGENT_KEYWORDS = [
+    'דחוף', 'urgent', 'URGENT', 'הארכה', 'מועד אחרון', 'תזכורת', 'reminder',
+    'last chance', 'הזדמנות אחרונה', 'בהקדם', 'מיידי', 'לאלתר',
+]
 
 # ============================================================
 # טעינת פרטי חיבור — מ-Environment Variables (GitHub Secrets)
@@ -52,6 +59,94 @@ def graph_get(token, url):
     })
     with urllib.request.urlopen(req) as resp:
         return json.loads(resp.read())
+
+def graph_post(token, url, body):
+    import urllib.request
+    data = json.dumps(body, ensure_ascii=False).encode('utf-8')
+    req = urllib.request.Request(url, data=data, headers={
+        'Authorization': f'Bearer {token}',
+        'Content-Type': 'application/json'
+    }, method='POST')
+    with urllib.request.urlopen(req) as resp:
+        return resp.read()
+
+# ============================================================
+# זיהוי דחיפות
+# ============================================================
+def is_urgent(text, deadline_str):
+    # זיהוי לפי מילות מפתח
+    for kw in URGENT_KEYWORDS:
+        if kw in text:
+            return True, f'מילת מפתח: "{kw}"'
+
+    # זיהוי לפי קרבת מועד הגשה
+    if deadline_str:
+        try:
+            deadline = datetime.date.fromisoformat(deadline_str)
+            days_left = (deadline - datetime.date.today()).days
+            if 0 <= days_left <= URGENT_DAYS_THRESHOLD:
+                return True, f'מועד הגשה בעוד {days_left} ימים'
+        except ValueError:
+            pass
+
+    return False, ''
+
+# ============================================================
+# שליחת התראה במייל
+# ============================================================
+def send_urgent_alert(token, urgent_items, logger):
+    if not urgent_items:
+        return
+
+    user_email = 'ido@kshomron.co.il'
+    url = f'https://graph.microsoft.com/v1.0/users/{user_email}/sendMail'
+
+    rows = ''
+    for item in urgent_items:
+        deadline_display = item.get('deadline') or 'לא צוין'
+        reason = item.get('urgent_reason', '')
+        rows += (
+            f'<tr style="background:#fff8f0">'
+            f'<td style="padding:8px;border:1px solid #ddd">{item["name"]}</td>'
+            f'<td style="padding:8px;border:1px solid #ddd">{item["ministry"]}</td>'
+            f'<td style="padding:8px;border:1px solid #ddd;color:#c00;font-weight:bold">{deadline_display}</td>'
+            f'<td style="padding:8px;border:1px solid #ddd">{reason}</td>'
+            f'</tr>'
+        )
+
+    html_body = f"""
+<div dir="rtl" style="font-family:Arial,sans-serif;font-size:14px">
+  <h2 style="color:#c00">&#x26A0; התראה: קולות קוראים דחופים</h2>
+  <p>נמצאו <strong>{len(urgent_items)}</strong> קולות קוראים דחופים הדורשים תשומת לב:</p>
+  <table style="border-collapse:collapse;width:100%;direction:rtl">
+    <tr style="background:#c00;color:#fff">
+      <th style="padding:8px;border:1px solid #ddd">שם</th>
+      <th style="padding:8px;border:1px solid #ddd">משרד</th>
+      <th style="padding:8px;border:1px solid #ddd">מועד הגשה</th>
+      <th style="padding:8px;border:1px solid #ddd">סיבת דחיפות</th>
+    </tr>
+    {rows}
+  </table>
+  <p style="margin-top:16px;color:#666;font-size:12px">
+    נשלח אוטומטית ע"י מערכת ניטור קולות קוראים — קרני שומרון
+  </p>
+</div>
+"""
+
+    body = {
+        'message': {
+            'subject': f'⚠️ התראה דחופה: {len(urgent_items)} קולות קוראים מחכים לטיפול',
+            'body': {'contentType': 'HTML', 'content': html_body},
+            'toRecipients': [{'emailAddress': {'address': ALERT_EMAIL}}],
+        },
+        'saveToSentItems': False,
+    }
+
+    try:
+        graph_post(token, url, body)
+        logger.info(f'נשלחה התראה ל-{ALERT_EMAIL} על {len(urgent_items)} פריטים דחופים')
+    except Exception as e:
+        logger.error(f'שגיאה בשליחת התראה: {e}')
 
 # ============================================================
 # חילוץ תאריכים מטקסט
@@ -114,7 +209,7 @@ def load_data():
     DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
     if DATA_FILE.exists():
         return json.loads(DATA_FILE.read_text(encoding='utf-8'))
-    return {'kol_korim': [], 'last_scan': None, 'processed_email_ids': []}
+    return {'kol_korim': [], 'last_scan': None, 'processed_email_ids': [], 'alerted_ids': []}
 
 def save_data(data):
     DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -142,7 +237,9 @@ def scan_once(env, logger):
 
     data = load_data()
     processed_ids = set(data.get('processed_email_ids', []))
+    alerted_ids = set(data.get('alerted_ids', []))
     new_count = 0
+    newly_urgent = []
 
     for msg in messages:
         if msg['id'] in processed_ids:
@@ -157,6 +254,8 @@ def scan_once(env, logger):
         cc_list = [r['emailAddress']['address'] for r in msg.get('ccRecipients', [])]
         to_list = [r['emailAddress']['address'] for r in msg.get('toRecipients', [])]
 
+        urgent_flag, urgent_reason = is_urgent(full_text, dates.get('deadline', ''))
+
         kk = {
             'id': msg['id'],
             'name': subject[:80] if subject else 'קול קורא ללא נושא',
@@ -166,6 +265,8 @@ def scan_once(env, logger):
             'webinar_date': dates.get('webinar_date', ''),
             'budget': int(budget) if budget.isdigit() else 0,
             'status': 'חדש',
+            'urgent': urgent_flag,
+            'urgent_reason': urgent_reason,
             'owner': '',
             'reason': '',
             'source': 'אוטומטי — kolmagen',
@@ -178,16 +279,38 @@ def scan_once(env, logger):
         data['kol_korim'].append(kk)
         processed_ids.add(msg['id'])
         new_count += 1
-        logger.info(f'קול קורא חדש: {kk["name"]} | מועד: {kk["deadline"]} | משרד: {kk["ministry"]}')
+        logger.info(f'קול קורא חדש: {kk["name"]} | מועד: {kk["deadline"]} | משרד: {kk["ministry"]} | דחוף: {urgent_flag}')
+
+        if urgent_flag and msg['id'] not in alerted_ids:
+            newly_urgent.append(kk)
+
+    # בדיקת פריטים קיימים שמועד ההגשה שלהם מתקרב
+    for kk in data['kol_korim']:
+        if kk['id'] in alerted_ids:
+            continue
+        if kk.get('urgent'):
+            continue
+        urgent_flag, urgent_reason = is_urgent('', kk.get('deadline', ''))
+        if urgent_flag:
+            kk['urgent'] = True
+            kk['urgent_reason'] = urgent_reason
+            newly_urgent.append(kk)
+            logger.info(f'פריט הפך לדחוף: {kk["name"]} — {urgent_reason}')
+
+    if newly_urgent:
+        send_urgent_alert(token, newly_urgent, logger)
+        for item in newly_urgent:
+            alerted_ids.add(item['id'])
 
     data['processed_email_ids'] = list(processed_ids)
+    data['alerted_ids'] = list(alerted_ids)
     data['last_scan'] = datetime.datetime.now().isoformat()
     save_data(data)
 
     if new_count > 0:
-        logger.info(f'נוספו {new_count} קולות קוראים חדשים')
+        logger.info(f'נוספו {new_count} קולות קוראים חדשים ({len(newly_urgent)} דחופים)')
     else:
-        logger.info('אין קולות קוראים חדשים')
+        logger.info(f'אין קולות קוראים חדשים | דחופים שנמצאו: {len(newly_urgent)}')
 
 # ============================================================
 # לולאה ראשית
