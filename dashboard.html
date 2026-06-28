@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>קולות קוראים — קרני שומרון</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f4f8; color: #222; direction: rtl; }
+header { background: #1a73e8; color: #fff; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; }
+header h1 { font-size: 1.4rem; }
+.sub { font-size: .8rem; opacity: .8; }
+.container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+/* stat cards */
+.stats { display: flex; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.stat-card {
+  flex: 1; min-width: 140px; background: #fff; border-radius: 10px;
+  padding: 16px 20px; text-align: center; cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,.08); transition: transform .15s, box-shadow .15s;
+  border: 2px solid transparent;
+}
+.stat-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,.15); }
+.stat-card.active-filter { border-color: #1a73e8; background: #e8f0fe; }
+.stat-num { font-size: 2rem; font-weight: 700; color: #1a73e8; }
+.stat-card.urgent .stat-num { color: #d93025; }
+.stat-card.submitted .stat-num { color: #34a853; }
+.stat-label { font-size: .8rem; color: #666; margin-top: 4px; }
+
+/* filters */
+.filters { background: #fff; border-radius: 10px; padding: 14px 18px; margin-bottom: 18px;
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  box-shadow: 0 2px 6px rgba(0,0,0,.06); }
+.filters input, .filters select {
+  border: 1px solid #ddd; border-radius: 6px; padding: 7px 12px;
+  font-size: .9rem; font-family: inherit; direction: rtl;
+}
+.filters input { flex: 1; min-width: 180px; }
+.filters select { min-width: 140px; }
+.btn-clear { background: none; border: 1px solid #ccc; border-radius: 6px;
+  padding: 7px 14px; cursor: pointer; font-size: .85rem; color: #555; }
+.btn-clear:hover { background: #f5f5f5; }
+
+/* table */
+.table-wrap { background: #fff; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,.06); overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+th { background: #f8f9fa; padding: 11px 14px; text-align: right; font-weight: 600;
+  border-bottom: 2px solid #e0e0e0; white-space: nowrap; position: sticky; top: 0; z-index: 1; }
+td { padding: 10px 14px; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
+tr:hover td { background: #f8fbff; }
+tr:last-child td { border-bottom: none; }
+
+.badge {
+  display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: .78rem; font-weight: 600;
+}
+.badge-חדש      { background:#e8f0fe; color:#1a73e8; }
+.badge-בבדיקה   { background:#fef9e7; color:#b7950b; }
+.badge-הוגש     { background:#e9f7ef; color:#1e8449; }
+.badge-נדחה     { background:#fdecea; color:#c0392b; }
+.badge-default  { background:#f0f0f0; color:#555; }
+
+.deadline-urgent { color: #c62828; font-weight: 700; }
+.deadline-soon   { color: #e65100; font-weight: 600; }
+
+.btn-details {
+  background: #1a73e8; color: #fff; border: none; border-radius: 5px;
+  padding: 5px 12px; cursor: pointer; font-size: .82rem; white-space: nowrap;
+}
+.btn-details:hover { background: #1558b0; }
+
+.gov-link { color: #1a73e8; text-decoration: none; font-size: .8rem; }
+.gov-link:hover { text-decoration: underline; }
+
+.no-results { text-align: center; padding: 40px; color: #888; font-size: 1rem; }
+
+.count-label { font-size: .85rem; color: #666; margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>קולות קוראים — קרני שומרון</h1>
+    <div class="sub">מערכת ניהול קולות קוראים</div>
+  </div>
+  <div style="font-size:.8rem;opacity:.8" id="lastScan"></div>
+</header>
+
+<div class="container">
+
+  <!-- Stat Cards -->
+  <div class="stats">
+    <div class="stat-card" onclick="filterByCard('all')" id="card-all">
+      <div class="stat-num" id="cnt-all">0</div>
+      <div class="stat-label">סה"כ קולות קוראים</div>
+    </div>
+    <div class="stat-card" onclick="filterByCard('active')" id="card-active">
+      <div class="stat-num" id="cnt-active">0</div>
+      <div class="stat-label">פעילים (חדש / בבדיקה)</div>
+    </div>
+    <div class="stat-card submitted" onclick="filterByCard('submitted')" id="card-submitted">
+      <div class="stat-num" id="cnt-submitted">0</div>
+      <div class="stat-label">הוגשו</div>
+    </div>
+    <div class="stat-card urgent" onclick="filterByCard('urgent')" id="card-urgent">
+      <div class="stat-num" id="cnt-urgent">0</div>
+      <div class="stat-label">דחופים (≤14 יום)</div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="filters">
+    <input type="text" id="searchInput" placeholder="חיפוש לפי שם, משרד, מס' קול קורא..." oninput="applyFilters()">
+    <select id="statusFilter" onchange="applyFilters()">
+      <option value="">כל הסטטוסים</option>
+      <option value="חדש">חדש</option>
+      <option value="בבדיקה">בבדיקה</option>
+      <option value="הוגש">הוגש</option>
+      <option value="נדחה">נדחה</option>
+    </select>
+    <button class="btn-clear" onclick="clearFilters()">נקה סינון</button>
+  </div>
+
+  <div class="count-label" id="countLabel"></div>
+
+  <!-- Table -->
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>מס' קול קורא</th>
+          <th>שם</th>
+          <th>משרד</th>
+          <th>סטטוס</th>
+          <th>מועד הגשה סופי</th>
+          <th>תקציב</th>
+          <th>השתתפות</th>
+          <th>קישור GOV</th>
+          <th>פרטים</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+var APP_URL = '<?!= url ?>';
+var allCalls = <?!= data ?>.calls || [];
+var activeCard = 'all';
+
+function parseDate(str) {
+  if (!str) return null;
+  // DD/MM/YYYY
+  var m = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return new Date(+m[3], +m[2]-1, +m[1]);
+  // YYYY-MM-DD
+  m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(+m[1], +m[2]-1, +m[3]);
+  return null;
+}
+
+function daysLeft(dateStr) {
+  var d = parseDate(dateStr);
+  if (!d) return null;
+  var today = new Date(); today.setHours(0,0,0,0);
+  return Math.ceil((d - today) / 86400000);
+}
+
+function badgeClass(status) {
+  var map = { 'חדש':'badge-חדש', 'בבדיקה':'badge-בבדיקה', 'הוגש':'badge-הוגש', 'נדחה':'badge-נדחה' };
+  return map[status] || 'badge-default';
+}
+
+function updateStats() {
+  var today = new Date(); today.setHours(0,0,0,0);
+  var cntAll = allCalls.length;
+  var cntActive = 0, cntSubmitted = 0, cntUrgent = 0;
+  allCalls.forEach(function(c) {
+    var s = c.status || 'חדש';
+    if (s === 'חדש' || s === 'בבדיקה') cntActive++;
+    if (s === 'הוגש') cntSubmitted++;
+    var dl = daysLeft(c.deadline);
+    if (dl !== null && dl >= 0 && dl <= 14 && s !== 'הוגש' && s !== 'נדחה') cntUrgent++;
+  });
+  document.getElementById('cnt-all').textContent       = cntAll;
+  document.getElementById('cnt-active').textContent    = cntActive;
+  document.getElementById('cnt-submitted').textContent = cntSubmitted;
+  document.getElementById('cnt-urgent').textContent    = cntUrgent;
+}
+
+function filterByCard(card) {
+  activeCard = card;
+  ['all','active','submitted','urgent'].forEach(function(id) {
+    document.getElementById('card-' + id).classList.toggle('active-filter', id === card);
+  });
+  applyFilters();
+}
+
+function applyFilters() {
+  var search = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+  var status = document.getElementById('statusFilter').value;
+  var today  = new Date(); today.setHours(0,0,0,0);
+
+  var filtered = allCalls.filter(function(c) {
+    var s  = c.status || 'חדש';
+    var dl = daysLeft(c.deadline);
+
+    // card filter
+    if (activeCard === 'active'    && !(s === 'חדש' || s === 'בבדיקה')) return false;
+    if (activeCard === 'submitted' && s !== 'הוגש') return false;
+    if (activeCard === 'urgent'    && !(dl !== null && dl >= 0 && dl <= 14 && s !== 'הוגש' && s !== 'נדחה')) return false;
+
+    // status dropdown
+    if (status && s !== status) return false;
+
+    // text search
+    if (search) {
+      var haystack = [c.callNumber, c.name, c.ministry, c.categories].join(' ').toLowerCase();
+      if (haystack.indexOf(search) === -1) return false;
+    }
+    return true;
+  });
+
+  renderTable(filtered);
+  document.getElementById('countLabel').textContent = 'מציג ' + filtered.length + ' מתוך ' + allCalls.length;
+}
+
+function renderTable(calls) {
+  var tbody = document.getElementById('tableBody');
+  if (!calls.length) {
+    tbody.innerHTML = '<tr><td colspan="9" class="no-results">לא נמצאו קולות קוראים</td></tr>';
+    return;
+  }
+
+  var rows = calls.map(function(c) {
+    var s  = c.status || 'חדש';
+    var dl = daysLeft(c.deadline);
+    var dlClass = '';
+    if (dl !== null && dl >= 0 && dl <= 7)  dlClass = 'deadline-urgent';
+    else if (dl !== null && dl <= 14)       dlClass = 'deadline-soon';
+
+    var deadlineDisplay = c.deadline || '—';
+    if (dl !== null && dl >= 0 && s !== 'הוגש' && s !== 'נדחה') {
+      deadlineDisplay += ' (' + dl + ' ימים)';
+    } else if (dl !== null && dl < 0 && s !== 'הוגש') {
+      deadlineDisplay += ' (עבר)';
+      dlClass = 'deadline-urgent';
+    }
+
+    var govBtn = c.supportLink
+      ? '<a class="gov-link" href="' + c.supportLink + '" target="_blank">🔗 GOV</a>'
+      : '—';
+
+    var budget  = c.budget   ? c.budget.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' ₪' : '—';
+    var match   = c.matching || '—';
+
+    return '<tr>' +
+      '<td>' + (c.callNumber || '—') + '</td>' +
+      '<td style="max-width:240px;word-break:break-word">' + (c.name || '—') + '</td>' +
+      '<td>' + (c.ministry || '—') + '</td>' +
+      '<td><span class="badge ' + badgeClass(s) + '">' + s + '</span></td>' +
+      '<td class="' + dlClass + '">' + deadlineDisplay + '</td>' +
+      '<td>' + budget + '</td>' +
+      '<td>' + match + '</td>' +
+      '<td>' + govBtn + '</td>' +
+      '<td><button class="btn-details" onclick="openDetails(\'' + escHtml(c.callNumber) + '\')">פרטים</button></td>' +
+      '</tr>';
+  });
+
+  tbody.innerHTML = rows.join('');
+}
+
+function openDetails(callNumber) {
+  window.location.href = APP_URL + '?id=' + encodeURIComponent(callNumber);
+}
+
+function clearFilters() {
+  document.getElementById('searchInput').value = '';
+  document.getElementById('statusFilter').value = '';
+  activeCard = 'all';
+  ['all','active','submitted','urgent'].forEach(function(id) {
+    document.getElementById('card-' + id).classList.remove('active-filter');
+  });
+  document.getElementById('card-all').classList.add('active-filter');
+  applyFilters();
+}
+
+function escHtml(s) {
+  return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+// init
+updateStats();
+filterByCard('all');
+</script>
+</body>
+</html>

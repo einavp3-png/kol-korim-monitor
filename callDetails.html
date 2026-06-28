@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="he">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>פרטי קול קורא</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f4f8; color: #222; direction: rtl; }
+header { background: #1a73e8; color: #fff; padding: 14px 24px; display: flex; align-items: center; gap: 16px; }
+header a { color: #fff; text-decoration: none; font-size: 1.1rem; opacity: .85; }
+header a:hover { opacity: 1; }
+header h1 { font-size: 1.2rem; }
+.container { max-width: 900px; margin: 24px auto; padding: 0 16px 40px; }
+
+.card { background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 24px; margin-bottom: 20px; }
+.card-title { font-size: 1rem; font-weight: 700; color: #1a73e8; border-bottom: 2px solid #e8f0fe; padding-bottom: 8px; margin-bottom: 16px; }
+
+.field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 600px) { .field-grid { grid-template-columns: 1fr; } }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: .78rem; color: #888; font-weight: 600; text-transform: uppercase; }
+.field .value { font-size: .95rem; color: #222; padding: 6px 0; border-bottom: 1px solid #f0f0f0; }
+.field .value a { color: #1a73e8; text-decoration: none; }
+.field .value a:hover { text-decoration: underline; }
+.field .value.empty { color: #aaa; font-style: italic; }
+
+/* status selector */
+.status-row { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.status-select { border: 1px solid #ddd; border-radius: 6px; padding: 6px 12px;
+  font-size: .9rem; font-family: inherit; direction: rtl; cursor: pointer; }
+.btn-save-status { background: #1a73e8; color: #fff; border: none; border-radius: 6px;
+  padding: 7px 16px; cursor: pointer; font-size: .85rem; }
+.btn-save-status:hover { background: #1558b0; }
+.save-msg { font-size: .8rem; color: #34a853; }
+
+/* stage tracker */
+.tracker { display: flex; gap: 0; margin: 8px 0; }
+.stage { flex: 1; text-align: center; padding: 8px 4px; font-size: .8rem;
+  border: 1px solid #ddd; cursor: pointer; transition: background .15s; }
+.stage:first-child { border-radius: 6px 0 0 6px; }
+.stage:last-child  { border-radius: 0 6px 6px 0; }
+.stage.active  { background: #1a73e8; color: #fff; border-color: #1a73e8; }
+.stage.done    { background: #e8f0fe; color: #1a73e8; border-color: #1a73e8; }
+.stage:hover   { background: #f8fbff; }
+.stage.active:hover { background: #1a73e8; }
+
+/* files */
+.files-list { list-style: none; }
+.files-list li { display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: .88rem; }
+.files-list li:last-child { border-bottom: none; }
+.file-name { color: #1a73e8; text-decoration: none; word-break: break-all; }
+.file-name:hover { text-decoration: underline; }
+.file-size { color: #888; font-size: .78rem; white-space: nowrap; margin-right: 8px; }
+.btn-del { background: none; border: 1px solid #e57373; color: #c62828;
+  border-radius: 4px; padding: 3px 8px; cursor: pointer; font-size: .78rem; }
+.btn-del:hover { background: #fdecea; }
+
+/* upload / download */
+.upload-section { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
+.upload-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.upload-row input[type=file] { flex: 1; font-size: .85rem; }
+.upload-row input[type=text] { flex: 1; border: 1px solid #ddd; border-radius: 6px;
+  padding: 7px 10px; font-size: .85rem; font-family: inherit; direction: ltr; }
+.btn-upload, .btn-dl { background: #34a853; color: #fff; border: none; border-radius: 6px;
+  padding: 7px 16px; cursor: pointer; font-size: .85rem; white-space: nowrap; }
+.btn-upload:hover, .btn-dl:hover { background: #2d8f47; }
+.status-msg { font-size: .82rem; color: #666; margin-top: 4px; }
+.status-msg.error { color: #c62828; }
+.status-msg.ok    { color: #34a853; }
+
+.spinner { display: none; font-size: .82rem; color: #888; }
+.loading .spinner { display: inline; }
+
+.error-block { background: #fdecea; border: 1px solid #e57373; border-radius: 8px;
+  padding: 20px; text-align: center; color: #c62828; }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="<?!= appUrl ?>">← חזרה לדשבורד</a>
+  <h1 id="headerTitle">פרטי קול קורא</h1>
+</header>
+
+<div class="container" id="mainContent" style="display:none">
+
+  <!-- Basic Info -->
+  <div class="card">
+    <div class="card-title">פרטי קול קורא</div>
+    <div class="field-grid">
+      <div class="field"><label>מס' קול קורא</label><div class="value" id="f-callNumber">—</div></div>
+      <div class="field"><label>משרד מפרסם</label><div class="value" id="f-ministry">—</div></div>
+      <div class="field" style="grid-column:1/-1"><label>שם הקול קורא</label><div class="value" id="f-name">—</div></div>
+      <div class="field"><label>תאריך פרסום</label><div class="value" id="f-publishDate">—</div></div>
+      <div class="field"><label>מועד הגשה</label><div class="value" id="f-deadline">—</div></div>
+      <div class="field"><label>מועד שאלות</label><div class="value" id="f-questionsDate">—</div></div>
+      <div class="field"><label>קטגוריות</label><div class="value" id="f-categories">—</div></div>
+      <div class="field"><label>תקציב</label><div class="value" id="f-budget">—</div></div>
+      <div class="field"><label>השתתפות עצמית</label><div class="value" id="f-matching">—</div></div>
+      <div class="field"><label>אזור</label><div class="value" id="f-region">—</div></div>
+      <div class="field" style="grid-column:1/-1">
+        <label>קישור למבחן תמיכה</label>
+        <div class="value" id="f-supportLink">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status & Stage -->
+  <div class="card">
+    <div class="card-title">סטטוס וקידום</div>
+    <div class="field">
+      <label>סטטוס נוכחי</label>
+      <div class="status-row">
+        <select class="status-select" id="statusSelect">
+          <option value="חדש">חדש</option>
+          <option value="בבדיקה">בבדיקה</option>
+          <option value="הוגש">הוגש</option>
+          <option value="נדחה">נדחה</option>
+        </select>
+        <button class="btn-save-status" onclick="saveStatus()">שמור</button>
+        <span class="save-msg" id="statusMsg"></span>
+      </div>
+    </div>
+    <div style="margin-top:16px">
+      <label style="font-size:.78rem;color:#888;font-weight:600;text-transform:uppercase">שלב</label>
+      <div class="tracker" style="margin-top:8px" id="stageTracker">
+        <div class="stage" data-stage="1" onclick="setStage(1)">בחינה ראשונית</div>
+        <div class="stage" data-stage="2" onclick="setStage(2)">הכנת הגשה</div>
+        <div class="stage" data-stage="3" onclick="setStage(3)">הוגש / הושלם</div>
+      </div>
+    </div>
+    <div class="field" style="margin-top:14px">
+      <label>הערות</label>
+      <textarea id="notesField" style="width:100%;border:1px solid #ddd;border-radius:6px;padding:8px;font-family:inherit;font-size:.9rem;resize:vertical;min-height:70px" placeholder="הערות נוספות..."></textarea>
+    </div>
+  </div>
+
+  <!-- Files -->
+  <div class="card">
+    <div class="card-title">מסמכים ותיקיית Drive</div>
+    <ul class="files-list" id="filesList">
+      <li style="color:#aaa">טוען קבצים...</li>
+    </ul>
+    <div class="upload-section">
+      <!-- העלאה מהמחשב -->
+      <div class="upload-row">
+        <input type="file" id="localFile" multiple>
+        <button class="btn-upload" onclick="uploadLocalFile()">העלה קובץ</button>
+      </div>
+      <!-- הורדה מ-URL -->
+      <div class="upload-row">
+        <input type="text" id="dlUrl" placeholder="הדבק קישור להורדה (https://...)">
+        <button class="btn-dl" onclick="downloadFromUrl()">הורד מקישור</button>
+      </div>
+      <div class="status-msg" id="fileMsg"></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="container" id="errorBlock" style="display:none">
+  <div class="error-block">
+    <h3>קול קורא לא נמצא</h3>
+    <p style="margin-top:8px">מספר הקול הקורא: <strong id="errCallId"></strong></p>
+    <p style="margin-top:12px"><a href="<?!= appUrl ?>" style="color:#1a73e8">← חזרה לדשבורד</a></p>
+  </div>
+</div>
+
+<script>
+var APP_URL  = '<?!= appUrl ?>';
+var CALL_ID  = '<?!= callId ?>';
+var callData = null;
+var currentStage = 1;
+
+function val(v, fallback) { return (v && String(v).trim()) ? v : (fallback || null); }
+
+function fmtBudget(b) {
+  if (!b) return null;
+  var n = String(b).replace(/[^\d]/g, '');
+  if (!n) return b;
+  return Number(n).toLocaleString('he-IL') + ' ₪';
+}
+
+function loadData() {
+  google.script.run
+    .withSuccessHandler(function(data) {
+      if (!data) {
+        document.getElementById('mainContent').style.display = 'none';
+        document.getElementById('errorBlock').style.display  = 'block';
+        document.getElementById('errCallId').textContent     = CALL_ID;
+        return;
+      }
+      callData = data;
+      renderDetails(data);
+      loadFiles(data.driveFolder);
+    })
+    .withFailureHandler(function(err) {
+      document.getElementById('mainContent').style.display = 'none';
+      document.getElementById('errorBlock').style.display  = 'block';
+      document.getElementById('errCallId').textContent     = CALL_ID + ' (' + err.message + ')';
+    })
+    .getCallDetails(CALL_ID);
+}
+
+function renderDetails(d) {
+  document.getElementById('headerTitle').textContent = d.name || ('קול קורא ' + d.callNumber);
+  document.title = d.name || ('קול קורא ' + d.callNumber);
+
+  setText('f-callNumber', d.callNumber);
+  setText('f-ministry',   d.ministry);
+  setText('f-name',       d.name);
+  setText('f-publishDate',d.publishDate);
+  setText('f-deadline',   d.deadline);
+  setText('f-questionsDate', d.questionsDate);
+  setText('f-categories', d.categories);
+  setText('f-budget',     fmtBudget(d.budget));
+  setText('f-matching',   d.matching);
+  setText('f-region',     d.region);
+
+  var linkEl = document.getElementById('f-supportLink');
+  if (d.supportLink) {
+    linkEl.innerHTML = '<a href="' + d.supportLink + '" target="_blank">' + d.supportLink + '</a>';
+  } else {
+    linkEl.textContent = '—';
+    linkEl.className = 'value empty';
+  }
+
+  var sel = document.getElementById('statusSelect');
+  for (var i = 0; i < sel.options.length; i++) {
+    if (sel.options[i].value === d.status) { sel.selectedIndex = i; break; }
+  }
+
+  if (d.notes) document.getElementById('notesField').value = d.notes;
+
+  document.getElementById('mainContent').style.display = 'block';
+}
+
+function setText(id, v) {
+  var el = document.getElementById(id);
+  if (v && String(v).trim()) {
+    el.textContent = v;
+    el.className = 'value';
+  } else {
+    el.textContent = '—';
+    el.className = 'value empty';
+  }
+}
+
+function saveStatus() {
+  var status = document.getElementById('statusSelect').value;
+  document.getElementById('statusMsg').textContent = 'שומר...';
+  google.script.run
+    .withSuccessHandler(function() {
+      document.getElementById('statusMsg').textContent = '✓ נשמר';
+      setTimeout(function() { document.getElementById('statusMsg').textContent = ''; }, 2000);
+    })
+    .withFailureHandler(function(err) {
+      document.getElementById('statusMsg').textContent = 'שגיאה: ' + err.message;
+    })
+    .updateCallStatus(CALL_ID, status);
+}
+
+function setStage(n) {
+  currentStage = n;
+  document.querySelectorAll('.stage').forEach(function(el) {
+    var s = +el.dataset.stage;
+    el.className = 'stage' + (s < n ? ' done' : s === n ? ' active' : '');
+  });
+}
+
+// ── Files ──
+
+function loadFiles(folderId) {
+  if (!folderId) {
+    document.getElementById('filesList').innerHTML = '<li style="color:#aaa">לא נמצאה תיקיית Drive</li>';
+    return;
+  }
+  google.script.run
+    .withSuccessHandler(renderFiles)
+    .withFailureHandler(function(e) {
+      document.getElementById('filesList').innerHTML = '<li style="color:#c62828">שגיאה: ' + e.message + '</li>';
+    })
+    .getDriveFiles(folderId);
+}
+
+function renderFiles(files) {
+  var ul = document.getElementById('filesList');
+  if (!files || !files.length) {
+    ul.innerHTML = '<li style="color:#aaa">אין קבצים בתיקייה</li>';
+    return;
+  }
+  ul.innerHTML = files.map(function(f) {
+    var size = f.size > 1048576
+      ? (f.size/1048576).toFixed(1) + ' MB'
+      : Math.round(f.size/1024) + ' KB';
+    return '<li>' +
+      '<a class="file-name" href="' + f.url + '" target="_blank">' + escHtml(f.name) + '</a>' +
+      '<span style="display:flex;align-items:center;gap:8px">' +
+        '<span class="file-size">' + size + '</span>' +
+        '<button class="btn-del" onclick="deleteFile(\'' + f.id + '\',this)">מחק</button>' +
+      '</span>' +
+      '</li>';
+  }).join('');
+}
+
+function deleteFile(fileId, btn) {
+  if (!confirm('למחוק את הקובץ?')) return;
+  btn.disabled = true;
+  google.script.run
+    .withSuccessHandler(function() {
+      if (callData) loadFiles(callData.driveFolder);
+    })
+    .withFailureHandler(function(e) {
+      alert('שגיאה: ' + e.message);
+      btn.disabled = false;
+    })
+    .deleteFileFromDrive(fileId);
+}
+
+function uploadLocalFile() {
+  var input = document.getElementById('localFile');
+  if (!input.files.length) { setFileMsg('בחר קובץ תחילה', 'error'); return; }
+  if (!callData || !callData.driveFolder) { setFileMsg('לא נמצאה תיקיית Drive', 'error'); return; }
+  setFileMsg('מעלה...');
+  var file = input.files[0];
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var base64 = e.target.result.split(',')[1];
+    google.script.run
+      .withSuccessHandler(function() {
+        setFileMsg('✓ הועלה בהצלחה', 'ok');
+        input.value = '';
+        loadFiles(callData.driveFolder);
+      })
+      .withFailureHandler(function(err) { setFileMsg('שגיאה: ' + err.message, 'error'); })
+      .uploadFileToDrive(callData.driveFolder, file.name, base64, file.type);
+  };
+  reader.readAsDataURL(file);
+}
+
+function downloadFromUrl() {
+  var url = document.getElementById('dlUrl').value.trim();
+  if (!url) { setFileMsg('הכנס קישור', 'error'); return; }
+  if (!callData || !callData.driveFolder) { setFileMsg('לא נמצאה תיקיית Drive', 'error'); return; }
+  setFileMsg('מוריד...');
+  google.script.run
+    .withSuccessHandler(function(fname) {
+      setFileMsg('✓ הורד: ' + fname, 'ok');
+      document.getElementById('dlUrl').value = '';
+      loadFiles(callData.driveFolder);
+    })
+    .withFailureHandler(function(err) { setFileMsg('שגיאה: ' + err.message, 'error'); })
+    .downloadUrlToDrive(callData.driveFolder, url);
+}
+
+function setFileMsg(msg, type) {
+  var el = document.getElementById('fileMsg');
+  el.textContent = msg;
+  el.className = 'status-msg' + (type ? ' ' + type : '');
+}
+
+function escHtml(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Drive server functions (must exist in Code.gs) ──
+
+loadData();
+</script>
+</body>
+</html>
