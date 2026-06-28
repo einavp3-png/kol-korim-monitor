@@ -723,6 +723,141 @@ function resetProcessedIds() {
   Logger.log('מזהי עיבוד נוקו');
 }
 
+// ───────── ENRICH FROM DRIVE PDFs ─────────
+
+/**
+ * מחלץ תקציב + השתתפות מקבצי PDF שכבר הורדו לתיקיות Drive
+ * מריץ Drive OCR על כל PDF בתיקייה ומעדכן את הגיליון
+ * לא מצריך גישה לאתרים חיצוניים
+ */
+function enrichFromDrivePdfs() {
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('קולות קוראים');
+  if (!sheet || sheet.getLastRow() <= 1) { Logger.log('אין נתונים'); return; }
+
+  var data    = sheet.getDataRange().getValues();
+  var updated = 0;
+
+  for (var i = 1; i < data.length; i++) {
+    var row        = data[i];
+    var callNumber = String(row[COL.CALL_NUMBER]  || '').trim();
+    var folderId   = String(row[COL.DRIVE_FOLDER] || '').trim();
+    var budget     = String(row[COL.BUDGET]        || '').trim();
+    var matching   = String(row[COL.MATCHING]      || '').trim();
+
+    if (budget && matching) continue;
+    if (!folderId) { Logger.log('דולג (אין תיקייה): ' + callNumber); continue; }
+
+    Logger.log('בודק תיקייה של: ' + callNumber + ' | ' + folderId);
+    var result = extractFinancialsFromDriveFolder(folderId);
+    if (!result) continue;
+
+    var changed = false;
+    if (result.budget && !budget) {
+      sheet.getRange(i + 1, COL.BUDGET + 1).setValue(result.budget);
+      changed = true;
+    }
+    if (result.matching && !matching) {
+      sheet.getRange(i + 1, COL.MATCHING + 1).setValue(result.matching);
+      changed = true;
+    }
+    if (result.questionsDate && !String(row[COL.QUESTIONS_DATE] || '').trim()) {
+      sheet.getRange(i + 1, COL.QUESTIONS_DATE + 1).setValue(result.questionsDate);
+      changed = true;
+    }
+    if (changed) {
+      updated++;
+      Logger.log('עודכן: ' + callNumber + ' | תקציב: ' + result.budget + ' | השתתפות: ' + result.matching);
+    }
+    Utilities.sleep(500);
+  }
+
+  Logger.log('enrichFromDrivePdfs: עודכנו ' + updated + ' שורות');
+  return updated;
+}
+
+/**
+ * מעבד את כל קבצי ה-PDF בתיקייה דרך Drive OCR
+ * מחזיר { budget, matching, questionsDate } מהטקסט שחולץ
+ */
+function extractFinancialsFromDriveFolder(folderId) {
+  var merged = { budget: '', matching: '', questionsDate: '' };
+  try {
+    var folder = DriveApp.getFolderById(folderId);
+    var files  = folder.getFiles();
+    while (files.hasNext()) {
+      var f        = files.next();
+      var mime     = f.getMimeType();
+      var isPdf    = mime === 'application/pdf';
+      var isDoc    = mime === MimeType.GOOGLE_DOCS;
+      var isOffice = mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+                     mime === 'application/msword';
+
+      var text = '';
+      if (isDoc) {
+        try { text = DocumentApp.openById(f.getId()).getBody().getText(); } catch(e) {}
+      } else if (isPdf || isOffice) {
+        text = ocrFileToText(f);
+      }
+
+      if (!text) continue;
+      Logger.log('OCR קובץ: ' + f.getName() + ' (' + text.length + ' תווים)');
+
+      var result = extractFinancialData(text);
+      if (result.budget        && !merged.budget)        merged.budget        = result.budget;
+      if (result.matching      && !merged.matching)      merged.matching      = result.matching;
+      if (result.questionsDate && !merged.questionsDate) merged.questionsDate = result.questionsDate;
+
+      if (merged.budget && merged.matching) break; // מצאנו הכל
+    }
+  } catch(err) {
+    Logger.log('extractFinancialsFromDriveFolder שגיאה: ' + err);
+  }
+  return (merged.budget || merged.matching || merged.questionsDate) ? merged : null;
+}
+
+/**
+ * ממיר PDF/Office ל-Google Doc דרך Drive OCR ומחזיר טקסט
+ */
+function ocrFileToText(driveFile) {
+  var tempId = null;
+  try {
+    var blob     = driveFile.getBlob();
+    var resource = { title: 'ocr_temp_' + driveFile.getId(), mimeType: blob.getContentType() };
+    var uploaded = Drive.Files.insert(resource, blob, { convert: true });
+    tempId = uploaded.id;
+    var doc  = DocumentApp.openById(tempId);
+    var text = doc.getBody().getText();
+    return text;
+  } catch(err) {
+    Logger.log('ocrFileToText שגיאה עבור ' + driveFile.getName() + ': ' + err);
+    return '';
+  } finally {
+    if (tempId) { try { Drive.Files.remove(tempId); } catch(e) {} }
+  }
+}
+
+/**
+ * פונקציית בדיקה — מריצה enrichFromDrivePdfs על שורה אחת לפי מספר קול קורא
+ */
+function testEnrichFromDriveByCallNumber() {
+  var TEST_CALL_NUMBER = '1644/25'; // שנה לפי הצורך
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('קולות קוראים');
+  var data  = sheet.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][COL.CALL_NUMBER]).trim() === TEST_CALL_NUMBER) {
+      var folderId = String(data[i][COL.DRIVE_FOLDER] || '').trim();
+      Logger.log('תיקייה: ' + folderId);
+      if (!folderId) { Logger.log('אין תיקיית Drive לקול קורא זה'); return; }
+      var result = extractFinancialsFromDriveFolder(folderId);
+      Logger.log('תוצאה: ' + JSON.stringify(result, null, 2));
+      return;
+    }
+  }
+  Logger.log('קול קורא לא נמצא: ' + TEST_CALL_NUMBER);
+}
+
 // ───────── DIAGNOSTICS ─────────
 
 function diagnoseScan() {
