@@ -46,7 +46,8 @@ BONUS_KEYWORDS = {
     'מדיח': 1, 'ארונות קיר': 1,
 }
 
-DATA_FILE = Path(__file__).parent / 'data' / 'housing_seen.json'
+DATA_FILE     = Path(__file__).parent / 'data' / 'housing_listings.json'  # מודעות מלאות
+SEEN_IDS_FILE = Path(__file__).parent / 'data' / 'housing_seen.json'        # IDs בלבד
 
 # ============================================================
 # גישה ל-API של יד2
@@ -202,19 +203,29 @@ def normalize_item(item: dict, source_city: str) -> dict | None:
 # מסד נתונים מקומי (JSON)
 # ============================================================
 def load_seen() -> set:
-    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if DATA_FILE.exists():
-        return set(json.loads(DATA_FILE.read_text(encoding='utf-8')))
+    SEEN_IDS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if SEEN_IDS_FILE.exists():
+        return set(json.loads(SEEN_IDS_FILE.read_text(encoding='utf-8')))
     return set()
 
 def save_seen(seen: set):
+    SEEN_IDS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SEEN_IDS_FILE.write_text(json.dumps(list(seen), ensure_ascii=False), encoding='utf-8')
+
+def load_all_listings() -> list:
     DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    DATA_FILE.write_text(json.dumps(list(seen), ensure_ascii=False), encoding='utf-8')
+    if DATA_FILE.exists():
+        return json.loads(DATA_FILE.read_text(encoding='utf-8'))
+    return []
+
+def save_listings(listings: list):
+    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    DATA_FILE.write_text(json.dumps(listings, ensure_ascii=False, indent=2), encoding='utf-8')
 
 # ============================================================
 # שליחת מייל
 # ============================================================
-def send_email(new_listings: list, daily_summary: bool = False):
+def send_email(new_listings: list):
     smtp_host   = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
     smtp_port   = int(os.environ.get('SMTP_PORT', '587'))
     smtp_user   = os.environ.get('SMTP_USER', '')
@@ -224,10 +235,7 @@ def send_email(new_listings: list, daily_summary: bool = False):
         logging.error('חסרים SMTP_USER / SMTP_PASS')
         return
 
-    if daily_summary:
-        subject = f'[סיכום יומי] דירות להשכרה — {len(new_listings)} מודעות | {datetime.date.today()}'
-    else:
-        subject = f'[דירות] {len(new_listings)} מודעות חדשות ביד2 | {datetime.datetime.now().strftime("%H:%M")}'
+    subject = f'[סיכום יומי] דירות להשכרה — {len(new_listings)} מודעות | {datetime.date.today()}'
 
     # מיון לפי ניקוד יורד
     listings = sorted(new_listings, key=lambda x: x['score'], reverse=True)
@@ -266,7 +274,7 @@ def send_email(new_listings: list, daily_summary: bool = False):
 
     body_html = f"""
     <html><body style="direction:rtl;font-family:Arial,sans-serif;padding:20px">
-        <h2 style="color:#333">🏠 {'סיכום יומי — ' if daily_summary else ''}דירות להשכרה באזור השרון</h2>
+        <h2 style="color:#333">🏠 סיכום יומי — דירות להשכרה באזור השרון</h2>
         <p style="color:#666">
             חיפוש: 3 חד' | עד {PRICE_MAX:,} ₪ | כניסה לא לפני 01/08/2026<br>
             אזורים: כפר סבא, רעננה, הוד השרון, נווה ימין, אלישמע, נווה ירק
@@ -375,7 +383,7 @@ def send_telegram(new_listings: list, daily_summary: bool = False):
 
 
 # ============================================================
-# לולאה ראשית (מעודכן לכלול טלגרם)
+# לולאה ראשית
 # ============================================================
 def run(daily_summary: bool = False):
     logging.basicConfig(
@@ -385,8 +393,9 @@ def run(daily_summary: bool = False):
     logger = logging.getLogger('housing')
     logger.info('=== סריקת דירות להשכרה ===')
 
-    seen = load_seen()
-    new_items = []
+    seen     = load_seen()
+    all_data = {l['id']: l for l in load_all_listings()}  # dict לחיפוש מהיר
+    new_count = 0
 
     for city_name, city_id in CITIES.items():
         logger.info(f'סורק {city_name}...')
@@ -395,8 +404,9 @@ def run(daily_summary: bool = False):
         for raw in items:
             norm = normalize_item(raw, city_name)
             if norm and norm['id'] and norm['id'] not in seen:
-                new_items.append(norm)
+                all_data[norm['id']] = norm
                 seen.add(norm['id'])
+                new_count += 1
         time.sleep(2)
 
     for moshav in MOSHAVIM_KEYWORDS:
@@ -406,19 +416,24 @@ def run(daily_summary: bool = False):
         for raw in items:
             norm = normalize_item(raw, moshav)
             if norm and norm['id'] and norm['id'] not in seen:
-                new_items.append(norm)
+                all_data[norm['id']] = norm
                 seen.add(norm['id'])
+                new_count += 1
         time.sleep(2)
 
     save_seen(seen)
-    logger.info(f'סה"כ מודעות חדשות: {len(new_items)}')
+    save_listings(list(all_data.values()))
+    logger.info(f'מודעות חדשות שנוספו: {new_count} | סה"כ בבסיס: {len(all_data)}')
 
-    if new_items:
-        send_email(new_items, daily_summary=daily_summary)
-    elif daily_summary:
-        logger.info('סיכום יומי — אין מודעות חדשות, לא שולחים')
+    if daily_summary:
+        all_listings = list(all_data.values())
+        if all_listings:
+            logger.info(f'שולח סיכום יומי עם {len(all_listings)} מודעות')
+            send_email(all_listings)
+        else:
+            logger.info('סיכום יומי — אין מודעות בכלל, לא שולחים')
     else:
-        logger.info('אין מודעות חדשות')
+        logger.info('סריקה הסתיימה — הסיכום יישלח ב-20:00')
 
 
 if __name__ == '__main__':
