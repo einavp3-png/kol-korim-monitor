@@ -1,5 +1,5 @@
 // ============================================================
-// Code.gs — גרסה 11 — מערכת קולות קוראים — קרני שומרון
+// Code.gs — גרסה 12 — מערכת קולות קוראים — קרני שומרון
 // ============================================================
 
 const SHEET_ID      = '1NEsb7qWjnMPWRYiMY7GhJ4etfNxie7TMfMr7nuRgDnA';
@@ -143,7 +143,6 @@ function formatCellDate(val) {
   if (val instanceof Date)
     return Utilities.formatDate(val, 'Asia/Jerusalem', 'dd/MM/yyyy');
   var s = String(val);
-  // Convert YYYY-MM-DD to DD/MM/YYYY
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
     var p = s.slice(0,10).split('-');
     return p[2] + '/' + p[1] + '/' + p[0];
@@ -222,7 +221,6 @@ function scanEmails() {
       var folderLabel = (callNumber || '') + (name ? ' — ' + name.substring(0, 50) : '');
       var folder = getOrCreateFolder(folderLabel.trim() || 'קול קורא');
 
-      // שמור קבצים מצורפים
       var attachments = msg.getAttachments();
       for (var a = 0; a < attachments.length; a++) {
         try { folder.createFile(attachments[a]); } catch(err) {
@@ -230,7 +228,6 @@ function scanEmails() {
         }
       }
 
-      // הורד מסמכים מקישורים בגוף המייל
       downloadLinkedDocuments(html, folder);
 
       var row = new Array(HEADERS.length).fill('');
@@ -276,10 +273,7 @@ function markMsgProcessed(sheet, msgId, callNumber) {
   }
 }
 
-// הורדת מסמכים מקישורים בגוף המייל (נספחים, קריטריונים וכו')
 function downloadLinkedDocuments(html, folder) {
-  var docKeywords = ['נספח', 'קריטריונים', 'הוראות', 'טופס', 'מסמך', 'criteria', 'annex'];
-  // מצא קישורים עם תיאור רלוונטי
   var linkPattern = /href=["']([^"']+\.(pdf|doc|docx|xls|xlsx))["'][^>]*>([^<]*(?:נספח|קריטריונים|הוראות|טופס|מסמך|criteria|annex)[^<]*)</gi;
   var matches;
   var downloaded = 0;
@@ -302,324 +296,47 @@ function downloadLinkedDocuments(html, folder) {
   }
 }
 
-// ───────── GOV.IL SCRAPING ─────────
+// ───────── KKL / CALL PAGE SCRAPING ─────────
 
 /**
- * חיפוש קול קורא באתר gov.il לפי מספר ועדכון תקציב + השתתפות עצמית
- * מחזיר { budget, matching, questionsDate, govPageUrl, pdfUrl } או null
- */
-function fetchGovIlData(callNumber) {
-  if (!callNumber) return null;
-
-  // --- שלב 1: חיפוש ב-API של gov.il ---
-  var searchResult = govIlSearch(callNumber);
-  if (!searchResult) {
-    Logger.log('fetchGovIlData: לא נמצא ב-gov.il עבור ' + callNumber);
-    return null;
-  }
-
-  var result = {
-    budget: '',
-    matching: '',
-    questionsDate: '',
-    govPageUrl: searchResult.pageUrl || '',
-    pdfUrl: ''
-  };
-
-  // --- שלב 2: עמוד הקול הקורא הספציפי ---
-  if (searchResult.pageUrl) {
-    var pageData = scrapeGovIlCallPage(searchResult.pageUrl);
-    if (pageData) {
-      result.budget        = pageData.budget        || result.budget;
-      result.matching      = pageData.matching      || result.matching;
-      result.questionsDate = pageData.questionsDate || result.questionsDate;
-      result.pdfUrl        = pageData.pdfUrl        || result.pdfUrl;
-    }
-  }
-
-  // --- שלב 3: נסה לפרסר PDF אם נמצא ---
-  if (result.pdfUrl && (!result.budget || !result.matching)) {
-    var pdfData = extractDataFromGovPdf(result.pdfUrl);
-    if (pdfData) {
-      result.budget        = result.budget   || pdfData.budget;
-      result.matching      = result.matching || pdfData.matching;
-      result.questionsDate = result.questionsDate || pdfData.questionsDate;
-    }
-  }
-
-  Logger.log('fetchGovIlData תוצאה עבור ' + callNumber + ': ' + JSON.stringify(result));
-  return result;
-}
-
-// חיפוש ב-API של gov.il
-function govIlSearch(callNumber) {
-  var encodedQ = encodeURIComponent(callNumber);
-
-  // נסה קודם את ה-API המבוסס על elastic search של gov.il
-  var apis = [
-    'https://www.gov.il/api/search/govil-catalog-search?q=' + encodedQ +
-      '&filters=%7B%22Type%22%3A%5B%22kolkore%22%5D%7D&from=0&size=5&language=he',
-    'https://www.gov.il/api/search/govil-catalog-search?q=' + encodedQ +
-      '&from=0&size=5&language=he',
-    'https://www.gov.il/api/dynamiccollector/search?Type=kolkore&q=' + encodedQ
-  ];
-
-  var fetchOpts = {
-    method: 'get',
-    headers: {
-      'Accept': 'application/json, text/plain, */*',
-      'Accept-Language': 'he,en;q=0.9',
-      'Referer': 'https://www.gov.il/he/Departments/DynamicCollectors/kolkore-list',
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-    },
-    muteHttpExceptions: true,
-    followRedirects: true
-  };
-
-  for (var a = 0; a < apis.length; a++) {
-    try {
-      var resp = UrlFetchApp.fetch(apis[a], fetchOpts);
-      var code = resp.getResponseCode();
-      Logger.log('govIlSearch API ' + a + ' → HTTP ' + code);
-      if (code !== 200) continue;
-
-      var text = resp.getContentText();
-      var json = JSON.parse(text);
-
-      // מבנה תוצאות: Results / hits / data
-      var items = json.Results || json.hits || json.data || json.results || [];
-      if (!Array.isArray(items)) {
-        // אולי עטוף ב-hits.hits
-        items = (json.hits && json.hits.hits) ? json.hits.hits : [];
-      }
-      if (!items.length) continue;
-
-      // חפש את הפריט הכי מתאים לפי מספר קול קורא
-      for (var i = 0; i < items.length; i++) {
-        var item = items[i];
-        var src  = item._source || item;
-        var title   = String(src.Title || src.title || src.name || '');
-        var urlName = String(src.UrlName || src.urlName || src.url || src.Url || '');
-        var itemNum = String(src.CallNumber || src.callNumber || src.Number || src.number || '');
-
-        // בדוק אם המספר תואם
-        if (itemNum === callNumber || title.indexOf(callNumber) !== -1 || urlName.indexOf(callNumber.replace('/', '-')) !== -1) {
-          var pageUrl = '';
-          if (urlName) {
-            if (/^https?:\/\//.test(urlName)) {
-              pageUrl = urlName;
-            } else {
-              pageUrl = 'https://www.gov.il/he/Departments/DynamicCollectors/' + urlName;
-            }
-          }
-          Logger.log('govIlSearch נמצא: ' + pageUrl);
-          return { pageUrl: pageUrl, raw: src };
-        }
-      }
-
-      // אם לא נמצאה התאמה מדויקת, קח את הראשון
-      if (items.length > 0) {
-        var first = items[0]._source || items[0];
-        var urlN  = String(first.UrlName || first.urlName || first.url || '');
-        var pgUrl = '';
-        if (urlN) {
-          pgUrl = /^https?:\/\//.test(urlN)
-            ? urlN
-            : 'https://www.gov.il/he/Departments/DynamicCollectors/' + urlN;
-        }
-        Logger.log('govIlSearch ראשון: ' + pgUrl);
-        return { pageUrl: pgUrl, raw: first };
-      }
-    } catch(err) {
-      Logger.log('govIlSearch שגיאה ב-API ' + a + ': ' + err);
-    }
-  }
-
-  return null;
-}
-
-// סריקת עמוד קול קורא ב-gov.il לאיסוף נתונים
-function scrapeGovIlCallPage(pageUrl) {
-  if (!pageUrl) return null;
-  try {
-    var fetchOpts = {
-      method: 'get',
-      headers: {
-        'Accept': 'text/html,application/xhtml+xml',
-        'Accept-Language': 'he,en;q=0.9',
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      },
-      muteHttpExceptions: true,
-      followRedirects: true
-    };
-    var resp = UrlFetchApp.fetch(pageUrl, fetchOpts);
-    if (resp.getResponseCode() !== 200) return null;
-    var html = resp.getContentText();
-
-    var result = {};
-
-    // חפש קישורי PDF בעמוד
-    var pdfMatch = html.match(/href=["']([^"']*\.pdf[^"']*)["']/i);
-    if (pdfMatch) {
-      var pdfUrl = pdfMatch[1];
-      if (!/^https?:\/\//.test(pdfUrl)) {
-        pdfUrl = 'https://www.gov.il' + (pdfUrl.startsWith('/') ? '' : '/') + pdfUrl;
-      }
-      result.pdfUrl = pdfUrl;
-    }
-
-    // חלץ מהHTML נתונים אם קיימים
-    var plainText = stripHtml(html);
-    var budgetData = extractFinancialData(plainText);
-    result.budget        = budgetData.budget;
-    result.matching      = budgetData.matching;
-    result.questionsDate = budgetData.questionsDate;
-
-    return result;
-  } catch(err) {
-    Logger.log('scrapeGovIlCallPage שגיאה: ' + err);
-    return null;
-  }
-}
-
-// חלץ נתונים כספיים מ-PDF שהורד
-function extractDataFromGovPdf(pdfUrl) {
-  if (!pdfUrl) return null;
-  try {
-    var resp = UrlFetchApp.fetch(pdfUrl, {
-      method: 'get',
-      muteHttpExceptions: true,
-      followRedirects: true,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-      }
-    });
-    if (resp.getResponseCode() !== 200) return null;
-    var blob = resp.getBlob();
-
-    // המר PDF ל-Google Doc לחילוץ טקסט
-    var resource = { title: 'gov_temp_' + new Date().getTime(), mimeType: 'application/pdf' };
-    var driveFile;
-    try {
-      driveFile = Drive.Files.insert(resource, blob, { convert: true });
-    } catch(driveErr) {
-      Logger.log('Drive.Files.insert שגיאה: ' + driveErr);
-      return null;
-    }
-
-    var docText = '';
-    try {
-      var doc = DocumentApp.openById(driveFile.id);
-      docText = doc.getBody().getText();
-    } catch(docErr) {
-      Logger.log('DocumentApp שגיאה: ' + docErr);
-    }
-
-    // מחק את הקובץ הזמני
-    try { Drive.Files.remove(driveFile.id); } catch(e) {}
-
-    if (!docText) return null;
-    return extractFinancialData(docText);
-  } catch(err) {
-    Logger.log('extractDataFromGovPdf שגיאה: ' + err);
-    return null;
-  }
-}
-
-// חלץ נתונים כספיים מטקסט (HTML או PDF)
-function extractFinancialData(text) {
-  var result = { budget: '', matching: '', questionsDate: '' };
-
-  // תקציב — דפוסים שונים
-  var budgetPatterns = [
-    /(?:סך\s+המענק|סכום\s+המענק|תקציב\s+כולל|היקף\s+התמיכה|סכום\s+התמיכה|סה"כ\s+תמיכה)[^\d\n]{0,30}([\d,\.]+)\s*(?:ש"ח|שקל|אלף\s*ש"ח|מיליון\s*ש"ח)?/,
-    /(?:עד|עד\s+לסכום)[^\d\n]{0,20}([\d,\.]+)\s*ש"ח/,
-    /([\d,\.]+)\s*ש"ח\s*(?:לכל|לפרויקט|למוסד|לרשות)/
-  ];
-  for (var b = 0; b < budgetPatterns.length; b++) {
-    var bm = text.match(budgetPatterns[b]);
-    if (bm) {
-      result.budget = bm[1].replace(/,/g, '');
-      break;
-    }
-  }
-
-  // השתתפות עצמית
-  var matchingPatterns = [
-    /(?:השתתפות\s+עצמית|מימון\s+עצמי|החלק\s+העצמי|תרומה\s+עצמית)[^\d\n%]{0,40}(\d+(?:\.\d+)?)\s*%/,
-    /(\d+(?:\.\d+)?)\s*%\s*(?:השתתפות\s+עצמית|מימון\s+עצמי)/,
-    /(?:ממומן\s+בשיעור|שיעור\s+המימון)[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*%/
-  ];
-  for (var m = 0; m < matchingPatterns.length; m++) {
-    var mm = text.match(matchingPatterns[m]);
-    if (mm) {
-      result.matching = mm[1] + '%';
-      break;
-    }
-  }
-
-  // מועד שאלות
-  var qPatterns = [
-    /(?:הגשת\s+שאלות|מועד\s+שאלות|שאלות\s+הבהרה\s+עד)[^\d\n]{0,30}(\d{1,2})[\/\.\-](\d{1,2})[\/\.\-](\d{4})/,
-    /(\d{1,2})[\/\.\-](\d{1,2})[\/\.\-](\d{4})[^\n]{0,30}(?:שאלות|הבהרה)/
-  ];
-  for (var q = 0; q < qPatterns.length; q++) {
-    var qm = text.match(qPatterns[q]);
-    if (qm) {
-      var d = qm[1], mo = qm[2], y = qm[3];
-      result.questionsDate = d.padStart(2,'0') + '/' + mo.padStart(2,'0') + '/' + y;
-      break;
-    }
-  }
-
-  return result;
-}
-
-/**
- * עדכון כל הקולות הקוראים בגיליון עם נתונים מ-gov.il
- * הרץ פעם אחת לאחר scanEmails
+ * עדכון תקציב + השתתפות עצמית לכל הקולות הקוראים
+ * משתמש ב-supportLink (KKL/GOV) שכבר חולץ מהמייל
+ * הרץ אחרי scanEmails
  */
 function enrichAllCallsFromGovIl() {
   var ss    = SpreadsheetApp.openById(SHEET_ID);
   var sheet = ss.getSheetByName('קולות קוראים');
-  if (!sheet || sheet.getLastRow() <= 1) {
-    Logger.log('אין נתונים לעדכון');
-    return;
-  }
+  if (!sheet || sheet.getLastRow() <= 1) { Logger.log('אין נתונים'); return; }
 
   var data = sheet.getDataRange().getValues();
   var updated = 0;
 
   for (var i = 1; i < data.length; i++) {
-    var row        = data[i];
-    var callNumber = String(row[COL.CALL_NUMBER] || '').trim();
-    var budget     = String(row[COL.BUDGET]   || '').trim();
-    var matching   = String(row[COL.MATCHING] || '').trim();
+    var row         = data[i];
+    var callNumber  = String(row[COL.CALL_NUMBER]  || '').trim();
+    var budget      = String(row[COL.BUDGET]       || '').trim();
+    var matching    = String(row[COL.MATCHING]     || '').trim();
+    var supportLink = String(row[COL.SUPPORT_LINK] || '').trim();
 
-    // אם יש כבר נתונים — דלג
     if (budget && matching) continue;
-    // אם אין מספר קול קורא — דלג
-    if (!callNumber) continue;
+    if (!supportLink) {
+      Logger.log('דולג (אין קישור): ' + callNumber);
+      continue;
+    }
 
-    Logger.log('מאתר נתוני gov.il עבור: ' + callNumber);
-    var govData = fetchGovIlData(callNumber);
-    if (!govData) continue;
+    Logger.log('מאתר נתונים עבור: ' + callNumber + ' | ' + supportLink);
+    var result = scrapeCallPageForFinancials(supportLink);
+    if (!result) { Utilities.sleep(500); continue; }
 
-    if (govData.budget && !budget) {
-      sheet.getRange(i + 1, COL.BUDGET + 1).setValue(govData.budget);
-    }
-    if (govData.matching && !matching) {
-      sheet.getRange(i + 1, COL.MATCHING + 1).setValue(govData.matching);
-    }
-    if (govData.questionsDate && !String(row[COL.QUESTIONS_DATE] || '').trim()) {
-      sheet.getRange(i + 1, COL.QUESTIONS_DATE + 1).setValue(govData.questionsDate);
-    }
-    if (govData.govPageUrl && !String(row[COL.SUPPORT_LINK] || '').trim()) {
-      sheet.getRange(i + 1, COL.SUPPORT_LINK + 1).setValue(govData.govPageUrl);
-    }
+    if (result.budget && !budget)
+      sheet.getRange(i + 1, COL.BUDGET + 1).setValue(result.budget);
+    if (result.matching && !matching)
+      sheet.getRange(i + 1, COL.MATCHING + 1).setValue(result.matching);
+    if (result.questionsDate && !String(row[COL.QUESTIONS_DATE] || '').trim())
+      sheet.getRange(i + 1, COL.QUESTIONS_DATE + 1).setValue(result.questionsDate);
 
     updated++;
-    Utilities.sleep(1000); // נחכה שנייה בין בקשות
+    Utilities.sleep(1500);
   }
 
   Logger.log('enrichAllCallsFromGovIl: עודכנו ' + updated + ' שורות');
@@ -627,13 +344,170 @@ function enrichAllCallsFromGovIl() {
 }
 
 /**
- * בדיקת gov.il API — הרץ לניסיון ידני
+ * גרידת עמוד KKL/GOV לפי URL קיים — מחזיר { budget, matching, questionsDate }
+ * שלב 1: גרד HTML של העמוד
+ * שלב 2: חפש PDF בעמוד
+ * שלב 3: הורד PDF וחלץ טקסט דרך Drive OCR
  */
-function testGovIlForCallNumber() {
-  var TEST_CALL = '1644/25'; // שנה לפי הצורך
-  var result = fetchGovIlData(TEST_CALL);
-  Logger.log('תוצאת בדיקה עבור ' + TEST_CALL + ':');
-  Logger.log(JSON.stringify(result, null, 2));
+function scrapeCallPageForFinancials(url) {
+  if (!url) return null;
+
+  var headers = {
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'he,en;q=0.9',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36'
+  };
+
+  try {
+    var resp = UrlFetchApp.fetch(url, {
+      method: 'get',
+      headers: headers,
+      muteHttpExceptions: true,
+      followRedirects: true
+    });
+    var code = resp.getResponseCode();
+    Logger.log('scrapeCallPage HTTP ' + code + ' מ-' + url);
+    if (code !== 200) return null;
+
+    var html = resp.getContentText();
+
+    // נסה לחלץ נתונים מה-HTML ישירות
+    var plainText = stripHtml(html);
+    var result = extractFinancialData(plainText);
+
+    // אם לא נמצא — חפש PDF בעמוד
+    if (!result.budget || !result.matching) {
+      var pdfUrl = findPdfInHtml(html, url);
+      if (pdfUrl) {
+        Logger.log('נמצא PDF: ' + pdfUrl);
+        var pdfResult = extractDataFromPdfUrl(pdfUrl);
+        if (pdfResult) {
+          result.budget        = result.budget        || pdfResult.budget;
+          result.matching      = result.matching      || pdfResult.matching;
+          result.questionsDate = result.questionsDate || pdfResult.questionsDate;
+        }
+      }
+    }
+
+    return result;
+  } catch(err) {
+    Logger.log('scrapeCallPageForFinancials שגיאה: ' + err);
+    return null;
+  }
+}
+
+// מציאת קישור PDF בתוך HTML
+function findPdfInHtml(html, baseUrl) {
+  // העדף PDF שנראה כמסמך קול קורא
+  var patterns = [
+    /href=["']([^"']*(?:kol[_\-]?kor|מבחן|תנאי|נוהל|תמיכה|criteria)[^"']*\.pdf[^"']*)["']/i,
+    /href=["']([^"']+\.pdf)["']/i
+  ];
+  for (var p = 0; p < patterns.length; p++) {
+    var m = html.match(patterns[p]);
+    if (m) {
+      var pdfUrl = m[1];
+      if (!/^https?:\/\//.test(pdfUrl)) {
+        var base = baseUrl.match(/^(https?:\/\/[^\/]+)/);
+        pdfUrl = base ? base[1] + (pdfUrl.charAt(0) === '/' ? '' : '/') + pdfUrl : pdfUrl;
+      }
+      return pdfUrl;
+    }
+  }
+  return null;
+}
+
+// הורדת PDF מ-URL וחילוץ טקסט דרך Drive OCR
+function extractDataFromPdfUrl(pdfUrl) {
+  if (!pdfUrl) return null;
+  try {
+    var resp = UrlFetchApp.fetch(pdfUrl, {
+      method: 'get',
+      muteHttpExceptions: true,
+      followRedirects: true,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+    });
+    if (resp.getResponseCode() !== 200) {
+      Logger.log('PDF HTTP ' + resp.getResponseCode() + ' מ-' + pdfUrl);
+      return null;
+    }
+    var blob = resp.getBlob();
+    Logger.log('PDF גודל: ' + blob.getBytes().length + ' bytes');
+
+    // המר ל-Google Doc לחילוץ טקסט (דורש Drive Advanced Service)
+    var resource = { title: 'gov_temp_' + new Date().getTime(), mimeType: 'application/pdf' };
+    var driveFile;
+    try {
+      driveFile = Drive.Files.insert(resource, blob, { convert: true });
+    } catch(driveErr) {
+      Logger.log('Drive.Files.insert שגיאה — וודא שDrive Advanced Service מופעל: ' + driveErr);
+      return null;
+    }
+
+    var docText = '';
+    try {
+      var doc = DocumentApp.openById(driveFile.id);
+      docText = doc.getBody().getText();
+      Logger.log('טקסט מ-PDF (200 תווים ראשונים): ' + docText.substring(0, 200));
+    } catch(docErr) {
+      Logger.log('DocumentApp שגיאה: ' + docErr);
+    }
+    try { Drive.Files.remove(driveFile.id); } catch(e) {}
+
+    if (!docText) return null;
+    return extractFinancialData(docText);
+  } catch(err) {
+    Logger.log('extractDataFromPdfUrl שגיאה: ' + err);
+    return null;
+  }
+}
+
+// בדיקה ידנית — שנה את ה-URL לקישור KKL אמיתי מהגיליון
+function testScrapeCallPage() {
+  var TEST_URL = 'https://www.kkl.org.il/...'; // הדבק כאן קישור מהגיליון
+  Logger.log('בודק URL: ' + TEST_URL);
+  var result = scrapeCallPageForFinancials(TEST_URL);
+  Logger.log('תוצאה: ' + JSON.stringify(result, null, 2));
+}
+
+// ───────── FINANCIAL DATA EXTRACTION ─────────
+
+function extractFinancialData(text) {
+  var result = { budget: '', matching: '', questionsDate: '' };
+
+  var budgetPatterns = [
+    /(?:סך\s+המענק|סכום\s+המענק|תקציב\s+כולל|היקף\s+התמיכה|סכום\s+התמיכה|סה"כ\s+תמיכה)[^\d\n]{0,30}([\d,\.]+)\s*(?:ש"ח|שקל|אלף\s*ש"ח|מיליון\s*ש"ח)?/,
+    /(?:עד|עד\s+לסכום)[^\d\n]{0,20}([\d,\.]+)\s*ש"ח/,
+    /([\d,\.]+)\s*ש"ח\s*(?:לכל|לפרויקט|למוסד|לרשות)/
+  ];
+  for (var b = 0; b < budgetPatterns.length; b++) {
+    var bm = text.match(budgetPatterns[b]);
+    if (bm) { result.budget = bm[1].replace(/,/g, ''); break; }
+  }
+
+  var matchingPatterns = [
+    /(?:השתתפות\s+עצמית|מימון\s+עצמי|החלק\s+העצמי|תרומה\s+עצמית)[^\d\n%]{0,40}(\d+(?:\.\d+)?)\s*%/,
+    /(\d+(?:\.\d+)?)\s*%\s*(?:השתתפות\s+עצמית|מימון\s+עצמי)/,
+    /(?:ממומן\s+בשיעור|שיעור\s+המימון)[^\d\n]{0,20}(\d+(?:\.\d+)?)\s*%/
+  ];
+  for (var m = 0; m < matchingPatterns.length; m++) {
+    var mm = text.match(matchingPatterns[m]);
+    if (mm) { result.matching = mm[1] + '%'; break; }
+  }
+
+  var qPatterns = [
+    /(?:הגשת\s+שאלות|מועד\s+שאלות|שאלות\s+הבהרה\s+עד)[^\d\n]{0,30}(\d{1,2})[\/\.\-](\d{1,2})[\/\.\-](\d{4})/,
+    /(\d{1,2})[\/\.\-](\d{1,2})[\/\.\-](\d{4})[^\n]{0,30}(?:שאלות|הבהרה)/
+  ];
+  for (var q = 0; q < qPatterns.length; q++) {
+    var qm = text.match(qPatterns[q]);
+    if (qm) {
+      result.questionsDate = qm[1].padStart(2,'0') + '/' + qm[2].padStart(2,'0') + '/' + qm[3];
+      break;
+    }
+  }
+
+  return result;
 }
 
 // ───────── EXTRACTION HELPERS ─────────
@@ -745,11 +619,9 @@ function extractDate(text, label) {
 }
 
 function extractSupportLink(html, plainText) {
-  // חפש את הקישור למבחן תמיכה
   var marker = 'קישור למבחן תמיכה';
   var idx = html.indexOf(marker);
   if (idx !== -1) {
-    // חפש href לפני ואחרי הסמן
     var segment = html.substring(Math.max(0, idx - 300), idx + 300);
     var m = segment.match(/href=["']([^"']+)["']/i);
     if (m) {
@@ -758,7 +630,6 @@ function extractSupportLink(html, plainText) {
       return url.replace(/[,.\)]+$/, '');
     }
   }
-  // Fallback: חפש בטקסט הפשוט
   var ptIdx = plainText.indexOf(marker);
   if (ptIdx !== -1) {
     var after = plainText.substring(ptIdx + marker.length, ptIdx + marker.length + 400);
@@ -785,17 +656,33 @@ function getDriveFiles(folderId) {
     var result = [];
     while (files.hasNext()) {
       var f = files.next();
-      result.push({
-        id:   f.getId(),
-        name: f.getName(),
-        size: f.getSize(),
-        url:  f.getDownloadUrl()
-      });
+      result.push({ id: f.getId(), name: f.getName(), size: f.getSize(), url: f.getDownloadUrl() });
     }
     return result;
-  } catch(err) {
-    return [];
-  }
+  } catch(err) { return []; }
+}
+
+function uploadFileToDrive(folderId, fileName, base64Data, mimeType) {
+  var folder  = DriveApp.getFolderById(folderId);
+  var decoded = Utilities.newBlob(Utilities.base64Decode(base64Data), mimeType || 'application/octet-stream', fileName);
+  folder.createFile(decoded);
+  return fileName;
+}
+
+function downloadUrlToDrive(folderId, url) {
+  var folder = DriveApp.getFolderById(folderId);
+  var resp   = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+  if (resp.getResponseCode() !== 200) throw new Error('HTTP ' + resp.getResponseCode());
+  var blob  = resp.getBlob();
+  var fname = decodeURIComponent(url.split('/').pop().split('?')[0] || 'downloaded_file');
+  blob.setName(fname);
+  folder.createFile(blob);
+  return fname;
+}
+
+function deleteFileFromDrive(fileId) {
+  DriveApp.getFileById(fileId).setTrashed(true);
+  return true;
 }
 
 // ───────── SETUP ─────────
@@ -823,12 +710,8 @@ function setupTrigger() {
       ScriptApp.deleteTrigger(triggers[i]);
   }
   ScriptApp.newTrigger('scanEmails')
-    .timeBased()
-    .everyDays(1)
-    .atHour(9)
-    .nearMinute(0)
-    .inTimezone('Asia/Jerusalem')
-    .create();
+    .timeBased().everyDays(1).atHour(9).nearMinute(0)
+    .inTimezone('Asia/Jerusalem').create();
   Logger.log('טריגר הוגדר: כל יום ב-09:00');
 }
 
@@ -838,33 +721,6 @@ function resetProcessedIds() {
   if (!sheet || sheet.getLastRow() <= 1) return;
   sheet.getRange(2, COL.PROCESSED_IDS + 1, sheet.getLastRow() - 1, 1).clearContent();
   Logger.log('מזהי עיבוד נוקו');
-}
-
-// העלאת קובץ מ-base64 לתיקיית Drive
-function uploadFileToDrive(folderId, fileName, base64Data, mimeType) {
-  var folder = DriveApp.getFolderById(folderId);
-  var decoded = Utilities.newBlob(Utilities.base64Decode(base64Data), mimeType || 'application/octet-stream', fileName);
-  folder.createFile(decoded);
-  return fileName;
-}
-
-// הורדת קובץ מ-URL לתיקיית Drive
-function downloadUrlToDrive(folderId, url) {
-  var folder = DriveApp.getFolderById(folderId);
-  var resp   = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
-  if (resp.getResponseCode() !== 200) throw new Error('HTTP ' + resp.getResponseCode());
-  var blob   = resp.getBlob();
-  var fname  = url.split('/').pop().split('?')[0] || 'downloaded_file';
-  fname = decodeURIComponent(fname);
-  blob.setName(fname);
-  folder.createFile(blob);
-  return fname;
-}
-
-// מחיקת קובץ מ-Drive
-function deleteFileFromDrive(fileId) {
-  DriveApp.getFileById(fileId).setTrashed(true);
-  return true;
 }
 
 // ───────── DIAGNOSTICS ─────────
