@@ -699,23 +699,52 @@ function extractDate(text, label) {
 }
 
 function extractSupportLink(html, plainText) {
-  var marker = 'קישור למבחן תמיכה';
-  var idx = html.indexOf(marker);
-  if (idx !== -1) {
-    var segment = html.substring(Math.max(0, idx - 300), idx + 300);
-    var m = segment.match(/href=["']([^"']+)["']/i);
-    if (m) {
-      var url = m[1];
-      if (!/^https?:\/\//i.test(url)) url = 'https:' + url;
-      return url.replace(/[,.\)]+$/, '');
+  // שלב 1: חפש לפי תוויות מפורשות ב-HTML
+  var labels = ['קישור למבחן תמיכה', 'קישור לקול הקורא', 'לינק לקול הקורא', 'קישור לאתר', 'לחץ כאן', 'למידע נוסף'];
+  for (var li = 0; li < labels.length; li++) {
+    var idx = html.indexOf(labels[li]);
+    if (idx !== -1) {
+      var segment = html.substring(Math.max(0, idx - 400), idx + 400);
+      var m = segment.match(/href=["']([^"']+)["']/i);
+      if (m) {
+        var url = m[1];
+        if (/^mailto:/i.test(url)) continue;
+        if (!/^https?:\/\//i.test(url)) url = 'https:' + url;
+        if (/kolmagen|app\.kolmagen/i.test(url)) continue; // דלג על קישורי kolmagen
+        return url.replace(/[,.\)]+$/, '');
+      }
     }
   }
-  var ptIdx = plainText.indexOf(marker);
-  if (ptIdx !== -1) {
-    var after = plainText.substring(ptIdx + marker.length, ptIdx + marker.length + 400);
-    var m2 = after.match(/https?:\/\/[^\s\n]+/);
-    if (m2) return m2[0].replace(/[,.\)]+$/, '');
+
+  // שלב 2: חפש לפי תוויות בטקסט רגיל
+  for (var li2 = 0; li2 < labels.length; li2++) {
+    var ptIdx = plainText.indexOf(labels[li2]);
+    if (ptIdx !== -1) {
+      var after = plainText.substring(ptIdx, ptIdx + 500);
+      var m2 = after.match(/https?:\/\/[^\s\n\)]+/);
+      if (m2) {
+        var u2 = m2[0].replace(/[,.\)]+$/, '');
+        if (!/kolmagen/i.test(u2)) return u2;
+      }
+    }
   }
+
+  // שלב 3: חפש כל URL של gov.il / kkl.org.il / education.gov.il בתוך HTML
+  var govPatterns = [
+    /href=["'](https?:\/\/(?:www\.)?gov\.il\/[^"'\s]+)["']/i,
+    /href=["'](https?:\/\/(?:www\.)?kkl\.org\.il\/[^"'\s]+)["']/i,
+    /href=["'](https?:\/\/apps\d*\.education\.gov\.il\/[^"'\s]+)["']/i,
+    /href=["'](https?:\/\/[^"'\s]*\.gov\.il\/[^"'\s]+)["']/i,
+  ];
+  for (var gp = 0; gp < govPatterns.length; gp++) {
+    var gm = html.match(govPatterns[gp]);
+    if (gm) return gm[1].replace(/[,.\)]+$/, '');
+  }
+
+  // שלב 4: חפש URL של gov.il / kkl בטקסט רגיל
+  var urlInText = plainText.match(/https?:\/\/(?:[^\s\n]*\.)?(?:gov\.il|kkl\.org\.il|education\.gov\.il)[^\s\n]*/i);
+  if (urlInText) return urlInText[0].replace(/[,.\)]+$/, '');
+
   return null;
 }
 
