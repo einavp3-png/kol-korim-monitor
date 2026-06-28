@@ -858,6 +858,58 @@ function testEnrichFromDriveByCallNumber() {
   Logger.log('קול קורא לא נמצא: ' + TEST_CALL_NUMBER);
 }
 
+/**
+ * אבחון מפורט — מה יש בגיליון ובתיקיות Drive
+ * הרץ את זה כדי להבין למה enrichFromDrivePdfs לא עובד
+ */
+function diagnoseDriveFolders() {
+  Logger.log('=== DIAGNOSE DRIVE FOLDERS ===');
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('קולות קוראים');
+  if (!sheet) { Logger.log('❌ גיליון לא נמצא!'); return; }
+
+  var data = sheet.getDataRange().getValues();
+  Logger.log('סה"כ שורות בגיליון (כולל כותרת): ' + data.length);
+
+  if (data.length <= 1) { Logger.log('❌ הגיליון ריק — הרץ scanEmails קודם'); return; }
+
+  for (var i = 1; i < data.length; i++) {
+    var row        = data[i];
+    var callNumber = String(row[COL.CALL_NUMBER]  || '').trim();
+    var name       = String(row[COL.NAME]         || '').trim();
+    var folderId   = String(row[COL.DRIVE_FOLDER] || '').trim();
+    var budget     = String(row[COL.BUDGET]        || '').trim();
+    var matching   = String(row[COL.MATCHING]      || '').trim();
+
+    Logger.log('--- שורה ' + i + ' ---');
+    Logger.log('  מספר: ' + (callNumber || '(ריק)'));
+    Logger.log('  שם: '   + (name.substring(0,50) || '(ריק)'));
+    Logger.log('  תקציב: ' + (budget || '(ריק)') + ' | השתתפות: ' + (matching || '(ריק)'));
+    Logger.log('  תיקיית Drive: ' + (folderId || '❌ לא הוגדרה'));
+
+    if (folderId) {
+      try {
+        var folder = DriveApp.getFolderById(folderId);
+        var files  = folder.getFiles();
+        var fileList = [];
+        while (files.hasNext()) {
+          var f = files.next();
+          fileList.push(f.getName() + ' (' + f.getMimeType() + ')');
+        }
+        if (fileList.length === 0) {
+          Logger.log('  📁 תיקייה ריקה — אין קבצים');
+        } else {
+          Logger.log('  📁 ' + fileList.length + ' קבצים:');
+          fileList.forEach(function(fn) { Logger.log('    • ' + fn); });
+        }
+      } catch(err) {
+        Logger.log('  ❌ שגיאה בפתיחת תיקייה: ' + err);
+      }
+    }
+  }
+  Logger.log('=== סיום אבחון ===');
+}
+
 // ───────── DIAGNOSTICS ─────────
 
 function diagnoseScan() {
