@@ -1,0 +1,59 @@
+name: Housing Monitor — יד2
+
+on:
+  schedule:
+    # כל שעה בין 7 בבוקר ל-11 בלילה (UTC+3 = UTC-3)
+    - cron: '0 4-20 * * *'
+    # סיכום יומי בשעה 20:00 (UTC 17:00)
+    - cron: '0 17 * * *'
+  workflow_dispatch:
+    inputs:
+      daily:
+        description: 'שלח סיכום יומי'
+        type: boolean
+        default: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # שמירת קובץ ה-seen IDs בין הרצות
+      - name: Restore seen IDs cache
+        uses: actions/cache@v4
+        with:
+          path: data/housing_seen.json
+          key: housing-seen-${{ github.run_id }}
+          restore-keys: housing-seen-
+
+      - name: Run housing monitor
+        env:
+          SMTP_HOST: smtp.gmail.com
+          SMTP_PORT: '587'
+          SMTP_USER: ${{ secrets.HOUSING_SMTP_USER }}
+          SMTP_PASS: ${{ secrets.HOUSING_SMTP_PASS }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.HOUSING_TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.HOUSING_TELEGRAM_CHAT_ID }}
+        run: |
+          # סיכום יומי ב-17:00 UTC או כשמופעל ידנית עם daily=true
+          HOUR=$(date -u +%H)
+          if [ "$HOUR" = "17" ] || [ "${{ github.event.inputs.daily }}" = "true" ]; then
+            python housing_monitor.py --daily
+          else
+            python housing_monitor.py
+          fi
+
+      - name: Save seen IDs
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data/housing_seen.json
+          key: housing-seen-${{ github.run_id }}
