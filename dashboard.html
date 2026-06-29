@@ -21,9 +21,9 @@ header h1 { font-size: 1.4rem; }
   background: #1a73e8;
 }
 .stat-card:hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgba(0,0,0,.22); }
-.stat-card.urgent   { background: #d93025; }
-.stat-card.submitted{ background: #34a853; }
-.stat-card.active   { background: #f9ab00; }
+.stat-card.urgent    { background: #d93025; }
+.stat-card.submitted { background: #34a853; }
+.stat-card.active    { background: #f9ab00; }
 .stat-card.active-filter { outline: 3px solid #fff; outline-offset: -3px; }
 .stat-num   { font-size: 2.2rem; font-weight: 700; color: #fff; }
 .stat-label { font-size: .8rem; color: rgba(255,255,255,.88); margin-top: 4px; }
@@ -44,36 +44,34 @@ header h1 { font-size: 1.4rem; }
 
 /* table */
 .table-wrap { background: #fff; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,.06); overflow: auto; }
-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+table { width: 100%; border-collapse: collapse; font-size: .88rem; table-layout: fixed; }
 th { background: #f8f9fa; padding: 11px 14px; text-align: right; font-weight: 600;
-  border-bottom: 2px solid #e0e0e0; white-space: nowrap; position: sticky; top: 0; z-index: 1; }
-td { padding: 10px 14px; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
+  border-bottom: 2px solid #e0e0e0; white-space: nowrap; position: sticky; top: 0; z-index: 1;
+  overflow: hidden; text-overflow: ellipsis; }
+td { padding: 10px 14px; border-bottom: 1px solid #f0f0f0; vertical-align: middle;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.wrap { white-space: normal; }
 tr:hover td { background: #f8fbff; }
 tr:last-child td { border-bottom: none; }
 
-.badge {
-  display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: .78rem; font-weight: 600;
-}
-.badge-חדש      { background:#e8f0fe; color:#1a73e8; }
-.badge-בבדיקה   { background:#fef9e7; color:#b7950b; }
-.badge-הוגש     { background:#e9f7ef; color:#1e8449; }
-.badge-נדחה     { background:#fdecea; color:#c0392b; }
-.badge-default  { background:#f0f0f0; color:#555; }
+.badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: .78rem; font-weight: 600; }
+.badge-חדש     { background:#e8f0fe; color:#1a73e8; }
+.badge-בבדיקה  { background:#fef9e7; color:#b7950b; }
+.badge-הוגש    { background:#e9f7ef; color:#1e8449; }
+.badge-נדחה    { background:#fdecea; color:#c0392b; }
+.badge-default { background:#f0f0f0; color:#555; }
 
 .deadline-urgent { color: #c62828; font-weight: 700; }
 .deadline-soon   { color: #e65100; font-weight: 600; }
 
-.btn-details {
-  background: #1a73e8; color: #fff; border: none; border-radius: 5px;
-  padding: 5px 12px; cursor: pointer; font-size: .82rem; white-space: nowrap;
-}
+.btn-details { background: #1a73e8; color: #fff; border: none; border-radius: 5px;
+  padding: 5px 12px; cursor: pointer; font-size: .82rem; white-space: nowrap; }
 .btn-details:hover { background: #1558b0; }
 
 .gov-link { color: #1a73e8; text-decoration: none; font-size: .8rem; }
 .gov-link:hover { text-decoration: underline; }
 
 .no-results { text-align: center; padding: 40px; color: #888; font-size: 1rem; }
-
 .count-label { font-size: .85rem; color: #666; margin-bottom: 8px; }
 </style>
 </head>
@@ -126,16 +124,26 @@ tr:last-child td { border-bottom: none; }
   <!-- Table -->
   <div class="table-wrap">
     <table>
+      <colgroup>
+        <col style="width:100px">
+        <col><!-- שם — גמיש, לוקח את כל השאר -->
+        <col style="width:140px">
+        <col style="width:75px">
+        <col style="width:140px">
+        <col style="width:110px">
+        <col style="width:75px">
+        <col style="width:70px">
+      </colgroup>
       <thead>
         <tr>
-          <th style="width:90px">מס' קול קורא</th>
+          <th>מס' קול קורא</th>
           <th>שם הקול הקורא</th>
-          <th style="width:130px">משרד</th>
-          <th style="width:80px">סטטוס</th>
-          <th style="width:130px">הגשה עד</th>
-          <th style="width:110px">תקציב</th>
-          <th style="width:80px">קישור</th>
-          <th style="width:70px">פרטים</th>
+          <th>משרד</th>
+          <th>סטטוס</th>
+          <th>הגשה עד</th>
+          <th>תקציב</th>
+          <th>קישור</th>
+          <th>פרטים</th>
         </tr>
       </thead>
       <tbody id="tableBody"></tbody>
@@ -144,16 +152,14 @@ tr:last-child td { border-bottom: none; }
 </div>
 
 <script>
-var APP_URL = '<?!= url ?>';
+var APP_URL  = '<?!= url ?>';
 var allCalls = <?!= data ?>.calls || [];
-var activeCard = 'all';
+var activeCard = 'active';
 
 function parseDate(str) {
   if (!str) return null;
-  // DD/MM/YYYY
   var m = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   if (m) return new Date(+m[3], +m[2]-1, +m[1]);
-  // YYYY-MM-DD
   m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (m) return new Date(+m[1], +m[2]-1, +m[3]);
   return null;
@@ -209,24 +215,19 @@ function sortByDeadline(calls) {
 function applyFilters() {
   var search = (document.getElementById('searchInput').value || '').trim().toLowerCase();
   var status = document.getElementById('statusFilter').value;
-  var today  = new Date(); today.setHours(0,0,0,0);
 
   var filtered = allCalls.filter(function(c) {
     var s  = c.status || 'חדש';
     var dl = daysLeft(c.deadline);
     var open = dl === null || dl >= 0;
 
-    // card filter
     if (activeCard === 'active'    && !((s === 'חדש' || s === 'בבדיקה') && open)) return false;
     if (activeCard === 'submitted' && s !== 'הוגש') return false;
     if (activeCard === 'urgent'    && !(dl !== null && dl >= 0 && dl <= 14 && s !== 'הוגש' && s !== 'נדחה')) return false;
-    // ברירת מחדל (all) — הצג רק פתוחים
-    if (activeCard === 'all' && !open && s !== 'הוגש') return false;
+    if (activeCard === 'all'       && !open && s !== 'הוגש') return false;
 
-    // status dropdown
     if (status && s !== status) return false;
 
-    // text search
     if (search) {
       var haystack = [c.callNumber, c.name, c.ministry, c.categories].join(' ').toLowerCase();
       if (haystack.indexOf(search) === -1) return false;
@@ -241,7 +242,7 @@ function applyFilters() {
 function renderTable(calls) {
   var tbody = document.getElementById('tableBody');
   if (!calls.length) {
-    tbody.innerHTML = '<tr><td colspan="9" class="no-results">לא נמצאו קולות קוראים</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="no-results">לא נמצאו קולות קוראים</td></tr>';
     return;
   }
 
@@ -260,7 +261,6 @@ function renderTable(calls) {
       dlClass = 'deadline-urgent';
     }
 
-    // קישור: GOV או kolmagen
     var linkBtn = '—';
     if (c.supportLink) {
       linkBtn = '<a class="gov-link" href="' + c.supportLink + '" target="_blank">🔗 GOV</a>';
@@ -276,14 +276,14 @@ function renderTable(calls) {
     }
 
     return '<tr>' +
-      '<td style="white-space:nowrap">' + (c.callNumber || '—') + '</td>' +
-      '<td>' + (c.name || '—') + '</td>' +
+      '<td>' + (c.callNumber || '—') + '</td>' +
+      '<td class="wrap" title="' + (c.name || '').replace(/"/g,'&quot;') + '">' + (c.name || '—') + '</td>' +
       '<td>' + (c.ministry || '—') + '</td>' +
       '<td><span class="badge ' + badgeClass(s) + '">' + s + '</span></td>' +
-      '<td class="' + dlClass + '" style="white-space:nowrap">' + deadlineDisplay + '</td>' +
-      '<td style="white-space:nowrap">' + budget + '</td>' +
+      '<td class="' + dlClass + '">' + deadlineDisplay + '</td>' +
+      '<td>' + budget + '</td>' +
       '<td>' + linkBtn + '</td>' +
-      '<td><button class="btn-details" onclick="openDetails(\'' + escHtml(c.callNumber) + '\')">← פרטים</button></td>' +
+      '<td><button class="btn-details" onclick="openDetails(\'' + escHtml(c.callNumber) + '\')">פרטים</button></td>' +
       '</tr>';
   });
 
@@ -297,21 +297,15 @@ function openDetails(callNumber) {
 function clearFilters() {
   document.getElementById('searchInput').value = '';
   document.getElementById('statusFilter').value = '';
-  activeCard = 'all';
-  ['all','active','submitted','urgent'].forEach(function(id) {
-    document.getElementById('card-' + id).classList.remove('active-filter');
-  });
-  document.getElementById('card-all').classList.add('active-filter');
-  applyFilters();
+  filterByCard('active');
 }
 
 function escHtml(s) {
   return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
 }
 
-// init
 updateStats();
-filterByCard('all');
+filterByCard('active');
 </script>
 </body>
 </html>
