@@ -2,20 +2,21 @@ name: Calendar Manager
 
 on:
   schedule:
-    - cron: '0 5 * * 1'   # כל יום שני בשעה 08:00 (UTC+3) — בדיקת התנגשויות
-    - cron: '0 3 * * *'   # כל יום ב-06:00 — סיווג אירועים חדשים
+    - cron: '0 3 * * *'    # כל יום ב-06:00 (UTC+3) — סיווג שוטף + סטטוס
+    - cron: '0 3 * * 0'    # כל ראשון — גם סיווג רטרואקטיבי מלא
   workflow_dispatch:
     inputs:
       action:
-        description: 'פעולה לביצוע'
+        description: 'בחר פעולה'
         required: true
-        default: 'all'
+        default: 'status'
         type: choice
         options:
-          - setup-categories
-          - retroactive
-          - conflicts
-          - all
+          - status          # בדיקת סטטוס + התנגשויות (מהיר)
+          - ongoing         # סיווג שוטף (שבוע אחורה + 60 ימים קדימה)
+          - retroactive     # סיווג כל 2026 עד היום
+          - setup-categories  # הגדרת קטגוריות ראשונית (פעם אחת)
+          - all             # הכל
 
 jobs:
   calendar-manager:
@@ -30,13 +31,22 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: הגדרת קטגוריות (ידני)
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'setup-categories'
+      # ── הפעלה ידנית ──────────────────────────────────────────
+      - name: בדיקת סטטוס (ידני)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'status'
         env:
           CLIENT_ID:     ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           TENANT_ID:     ${{ secrets.TENANT_ID }}
-        run: python calendar_manager.py --setup-categories
+        run: python calendar_manager.py --status --days 14
+
+      - name: סיווג שוטף (ידני)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'ongoing'
+        env:
+          CLIENT_ID:     ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          TENANT_ID:     ${{ secrets.TENANT_ID }}
+        run: python calendar_manager.py --ongoing
 
       - name: סיווג רטרואקטיבי (ידני)
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'retroactive'
@@ -46,13 +56,13 @@ jobs:
           TENANT_ID:     ${{ secrets.TENANT_ID }}
         run: python calendar_manager.py --retroactive
 
-      - name: בדיקת התנגשויות (ידני)
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'conflicts'
+      - name: הגדרת קטגוריות (ידני)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'setup-categories'
         env:
           CLIENT_ID:     ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           TENANT_ID:     ${{ secrets.TENANT_ID }}
-        run: python calendar_manager.py --conflicts --days 14
+        run: python calendar_manager.py --setup-categories
 
       - name: הכל (ידני)
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'all'
@@ -62,14 +72,25 @@ jobs:
           TENANT_ID:     ${{ secrets.TENANT_ID }}
         run: python calendar_manager.py --all
 
-      - name: סיווג יומי אוטומטי
-        if: github.event_name == 'schedule'
+      # ── הפעלה אוטומטית יומית (06:00 כל יום) ────────────────
+      - name: סיווג שוטף + סטטוס (אוטומטי יומי)
+        if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * *'
         env:
           CLIENT_ID:     ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           TENANT_ID:     ${{ secrets.TENANT_ID }}
-        run: python calendar_manager.py --retroactive --conflicts
+        run: python calendar_manager.py --ongoing --status
 
+      # ── הפעלה אוטומטית שבועית (ראשון 06:00) ────────────────
+      - name: סיווג מלא שבועי (אוטומטי ראשון)
+        if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * 0'
+        env:
+          CLIENT_ID:     ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          TENANT_ID:     ${{ secrets.TENANT_ID }}
+        run: python calendar_manager.py --retroactive --ongoing --status
+
+      # ── שמירת נתונים ─────────────────────────────────────────
       - name: שמירת נתונים
         run: |
           git config --global user.email "kshomron123@gmail.com"
