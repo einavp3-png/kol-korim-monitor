@@ -15,17 +15,18 @@ header h1 { font-size: 1.4rem; }
 /* stat cards */
 .stats { display: flex; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
 .stat-card {
-  flex: 1; min-width: 140px; background: #fff; border-radius: 10px;
-  padding: 16px 20px; text-align: center; cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0,0,0,.08); transition: transform .15s, box-shadow .15s;
-  border: 2px solid transparent;
+  flex: 1; min-width: 140px; border-radius: 10px;
+  padding: 18px 20px; text-align: center; cursor: pointer; color: #fff;
+  box-shadow: 0 2px 8px rgba(0,0,0,.15); transition: transform .15s, box-shadow .15s;
+  background: #1a73e8;
 }
-.stat-card:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,.15); }
-.stat-card.active-filter { border-color: #1a73e8; background: #e8f0fe; }
-.stat-num { font-size: 2rem; font-weight: 700; color: #1a73e8; }
-.stat-card.urgent .stat-num { color: #d93025; }
-.stat-card.submitted .stat-num { color: #34a853; }
-.stat-label { font-size: .8rem; color: #666; margin-top: 4px; }
+.stat-card:hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgba(0,0,0,.22); }
+.stat-card.urgent   { background: #d93025; }
+.stat-card.submitted{ background: #34a853; }
+.stat-card.active   { background: #f9ab00; }
+.stat-card.active-filter { outline: 3px solid #fff; outline-offset: -3px; }
+.stat-num   { font-size: 2.2rem; font-weight: 700; color: #fff; }
+.stat-label { font-size: .8rem; color: rgba(255,255,255,.88); margin-top: 4px; }
 
 /* filters */
 .filters { background: #fff; border-radius: 10px; padding: 14px 18px; margin-bottom: 18px;

@@ -76,6 +76,11 @@ header h1 { font-size: 1.2rem; }
 
 .error-block { background: #fdecea; border: 1px solid #e57373; border-radius: 8px;
   padding: 20px; text-align: center; color: #c62828; }
+
+/* budget edit */
+.budget-display { background: #e8f0fe; border-radius: 6px; padding: 10px 14px;
+  font-weight: 600; color: #1a73e8; font-size: 1rem; }
+.budget-display.empty { background: #fff3e0; color: #e65100; font-weight: 400; font-style: italic; }
 </style>
 </head>
 <body>
@@ -98,13 +103,39 @@ header h1 { font-size: 1.2rem; }
       <div class="field"><label>מועד הגשה</label><div class="value" id="f-deadline">—</div></div>
       <div class="field"><label>מועד שאלות</label><div class="value" id="f-questionsDate">—</div></div>
       <div class="field"><label>קטגוריות</label><div class="value" id="f-categories">—</div></div>
-      <div class="field"><label>תקציב</label><div class="value" id="f-budget">—</div></div>
-      <div class="field"><label>השתתפות עצמית</label><div class="value" id="f-matching">—</div></div>
       <div class="field"><label>אזור</label><div class="value" id="f-region">—</div></div>
       <div class="field" style="grid-column:1/-1">
         <label>קישור למבחן תמיכה</label>
         <div class="value" id="f-supportLink">—</div>
       </div>
+    </div>
+  </div>
+
+  <!-- תקציב והשתתפות עצמית — עריכה ידנית -->
+  <div class="card">
+    <div class="card-title">תקציב והשתתפות עצמית</div>
+    <div id="f-budget-display" style="margin-bottom:12px;font-size:.95rem;color:#444"></div>
+    <div class="field-grid">
+      <div class="field">
+        <label>סכום התקציב (₪)</label>
+        <input type="text" id="inp-budget" placeholder="לדוגמה: 500000"
+          style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;font-size:.95rem;font-family:inherit;direction:ltr">
+      </div>
+      <div class="field">
+        <label>השתתפות עצמית (%)</label>
+        <input type="text" id="inp-matching" placeholder="לדוגמה: 30%"
+          style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;font-size:.95rem;font-family:inherit;direction:ltr">
+      </div>
+    </div>
+    <div style="margin-top:12px;display:flex;align-items:center;gap:12px">
+      <button class="btn-save-status" onclick="saveBudget()">שמור</button>
+      <span class="save-msg" id="budgetMsg"></span>
+    </div>
+
+    <!-- תיאור מקול מגן -->
+    <div id="description-section" style="display:none;margin-top:20px;border-top:1px solid #eee;padding-top:16px">
+      <div style="font-size:.78rem;color:#888;font-weight:600;text-transform:uppercase;margin-bottom:8px">תיאור הקול הקורא (מקול מגן)</div>
+      <div id="f-description" style="white-space:pre-wrap;font-size:.88rem;color:#333;line-height:1.6;background:#f8f9fa;padding:12px;border-radius:6px;max-height:300px;overflow-y:auto;direction:rtl"></div>
     </div>
   </div>
 
@@ -233,9 +264,24 @@ function renderDetails(d) {
   setText('f-deadline',      fmtDate(d.deadline));
   setText('f-questionsDate', fmtDate(d.questionsDate));
   setText('f-categories', d.categories);
-  setText('f-budget',     fmtBudget(d.budget));
-  setText('f-matching',   d.matching);
   setText('f-region',     d.region);
+
+  // תקציב — הצג בכרטיס נפרד + מלא שדות עריכה
+  var budgetDisp = document.getElementById('f-budget-display');
+  if (d.budget && String(d.budget).trim()) {
+    budgetDisp.innerHTML = '<div class="budget-display">תקציב: ' + fmtBudget(d.budget) +
+      (d.matching ? ' &nbsp;|&nbsp; השתתפות עצמית: ' + d.matching : '') + '</div>';
+  } else {
+    budgetDisp.innerHTML = '<div class="budget-display empty">טרם הוזנו נתוני תקציב</div>';
+  }
+  document.getElementById('inp-budget').value   = d.budget   || '';
+  document.getElementById('inp-matching').value = d.matching || '';
+
+  // הצג תיאור מקול מגן אם קיים
+  if (d.description) {
+    document.getElementById('description-section').style.display = 'block';
+    document.getElementById('f-description').textContent = d.description;
+  }
 
   var linkEl = document.getElementById('f-supportLink');
   if (d.supportLink) {
@@ -264,6 +310,27 @@ function setText(id, v) {
     el.textContent = '—';
     el.className = 'value empty';
   }
+}
+
+function saveBudget() {
+  var budget   = document.getElementById('inp-budget').value.trim();
+  var matching = document.getElementById('inp-matching').value.trim();
+  document.getElementById('budgetMsg').textContent = 'שומר...';
+  google.script.run
+    .withSuccessHandler(function() {
+      document.getElementById('budgetMsg').textContent = '✓ נשמר';
+      // עדכן תצוגה
+      var budgetDisp = document.getElementById('f-budget-display');
+      if (budget) {
+        budgetDisp.innerHTML = '<div class="budget-display">תקציב: ' + fmtBudget(budget) +
+          (matching ? ' &nbsp;|&nbsp; השתתפות עצמית: ' + matching : '') + '</div>';
+      }
+      setTimeout(function() { document.getElementById('budgetMsg').textContent = ''; }, 2500);
+    })
+    .withFailureHandler(function(err) {
+      document.getElementById('budgetMsg').textContent = 'שגיאה: ' + err.message;
+    })
+    .updateCallFinancials(CALL_ID, budget, matching);
 }
 
 function saveStatus() {

@@ -133,9 +133,42 @@ function getSheetData() {
 function getCallDetails(callNumber) {
   var data = getSheetData();
   for (var i = 0; i < data.calls.length; i++) {
-    if (data.calls[i].callNumber === callNumber) return data.calls[i];
+    if (data.calls[i].callNumber === callNumber) {
+      var call = data.calls[i];
+      // נסה לשלוף תיאור מ-kolmagen לפי ה-ID השמור בהערות
+      var kolmagenId = String(call.notes || '').match(/kolmagen:([^\s|]+)/);
+      if (kolmagenId) {
+        try {
+          var desc = getKolmagenDescription_(kolmagenId[1]);
+          if (desc) call.description = desc;
+        } catch(e) {}
+      }
+      return call;
+    }
   }
   return null;
+}
+
+function getKolmagenDescription_(callId) {
+  var calls = kolmagenGetCalls_();
+  for (var i = 0; i < calls.length; i++) {
+    if (calls[i].id === callId) return String(calls[i].description || '');
+  }
+  return '';
+}
+
+function updateCallFinancials(callNumber, budget, matching) {
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('קולות קוראים') || ss.getSheets()[0];
+  var data  = sheet.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][COL.CALL_NUMBER]).trim() === String(callNumber).trim()) {
+      if (budget  !== undefined) sheet.getRange(i+1, COL.BUDGET+1).setValue(budget);
+      if (matching !== undefined) sheet.getRange(i+1, COL.MATCHING+1).setValue(matching);
+      return true;
+    }
+  }
+  return false;
 }
 
 function formatCellDate(val) {
@@ -1139,7 +1172,7 @@ function syncFromKolmagen() {
   Logger.log('קולות קוראים: ' + calls.length);
 
   var ss    = SpreadsheetApp.openById(SHEET_ID);
-  var sheet = ss.getSheets()[0];
+  var sheet = ss.getSheetByName('קולות קוראים') || ss.getSheets()[0];
   var rows  = sheet.getDataRange().getValues();
   var updated = 0, added = 0;
 
@@ -1222,7 +1255,7 @@ function downloadKolmagenFiles() {
   Logger.log('=== DOWNLOAD KOLMAGEN FILES ===');
   var calls = kolmagenGetCalls_();
   var ss    = SpreadsheetApp.openById(SHEET_ID);
-  var sheet = ss.getSheets()[0];
+  var sheet = ss.getSheetByName('קולות קוראים') || ss.getSheets()[0];
   var rows  = sheet.getDataRange().getValues();
   var filesDownloaded = 0, skipped = 0;
   var startTime = new Date().getTime();
@@ -1306,7 +1339,7 @@ function syncFromKolmagen_OLD_() {
   Logger.log('קולות קוראים: ' + calls.length);
 
   var ss    = SpreadsheetApp.openById(SHEET_ID);
-  var sheet = ss.getSheets()[0];
+  var sheet = ss.getSheetByName('קולות קוראים') || ss.getSheets()[0];
   var rows  = sheet.getDataRange().getValues();
 
   var updated = 0, added = 0, filesDownloaded = 0;
