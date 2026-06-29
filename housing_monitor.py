@@ -56,25 +56,60 @@ YAD2_HEADERS = {
     'User-Agent': (
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
         'AppleWebKit/537.36 (KHTML, like Gecko) '
-        'Chrome/125.0.0.0 Safari/537.36'
+        'Chrome/126.0.0.0 Safari/537.36'
     ),
     'Accept': 'application/json, text/plain, */*',
-    'Accept-Language': 'he-IL,he;q=0.9,en-US;q=0.8',
-    'Referer': 'https://www.yad2.co.il/',
+    'Accept-Language': 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7',
+    'Accept-Encoding': 'gzip, deflate, br',
+    'Referer': 'https://www.yad2.co.il/realestate/rent',
     'Origin': 'https://www.yad2.co.il',
+    'Connection': 'keep-alive',
+    'sec-ch-ua': '"Not/A)Brand";v="8", "Chromium";v="126"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'same-site',
 }
 
+# שני ה-endpoints שיד2 משתמשת בהם
+YAD2_ENDPOINTS = [
+    'https://gw.yad2.co.il/feed-search-legacy/realestate/rent',
+    'https://gw.yad2.co.il/realestate/rent',
+]
+
 def yad2_fetch(params: dict) -> list:
-    base = 'https://gw.yad2.co.il/feed-search-legacy/realestate/rent'
-    url = base + '?' + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers=YAD2_HEADERS)
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
-        return data.get('data', {}).get('feed', {}).get('feed_items', [])
-    except Exception as e:
-        logging.warning(f'שגיאה ביד2: {e}')
-        return []
+    import random
+    time.sleep(random.uniform(1.5, 3.5))  # עיכוב אקראי כדי לא להיחסם
+
+    for base in YAD2_ENDPOINTS:
+        url = base + '?' + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers=YAD2_HEADERS)
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                raw = resp.read()
+                # ניסיון פענוח gzip
+                try:
+                    import gzip
+                    raw = gzip.decompress(raw)
+                except Exception:
+                    pass
+                text = raw.decode('utf-8')
+                if not text.strip():
+                    logging.warning(f'יד2 החזיר תגובה ריקה מ-{base}')
+                    continue
+                data = json.loads(text)
+            items = (
+                data.get('data', {}).get('feed', {}).get('feed_items') or
+                data.get('feed_items') or
+                data.get('items') or
+                []
+            )
+            return items
+        except Exception as e:
+            logging.warning(f'שגיאה ביד2 ({base}): {e}')
+            continue
+    return []
 
 def fetch_city(city_id: str) -> list:
     return yad2_fetch({
