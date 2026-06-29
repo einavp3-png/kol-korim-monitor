@@ -72,53 +72,85 @@ YAD2_HEADERS = {
     'Sec-Fetch-Site': 'same-site',
 }
 
-# שני ה-endpoints שיד2 משתמשת בהם
-YAD2_ENDPOINTS = [
-    'https://gw.yad2.co.il/feed-search-legacy/realestate/rent',
-    'https://gw.yad2.co.il/realestate/rent',
-]
-
 def yad2_fetch(params: dict) -> list:
-    import random
-    time.sleep(random.uniform(1.5, 3.5))  # עיכוב אקראי כדי לא להיחסם
+    import random, gzip as _gzip
+    time.sleep(random.uniform(2, 4))
 
-    for base in YAD2_ENDPOINTS:
-        url = base + '?' + urllib.parse.urlencode(params)
-        req = urllib.request.Request(url, headers=YAD2_HEADERS)
-        try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                raw = resp.read()
-                # ניסיון פענוח gzip
-                try:
-                    import gzip
-                    raw = gzip.decompress(raw)
-                except Exception:
-                    pass
-                text = raw.decode('utf-8')
-                if not text.strip():
-                    logging.warning(f'יד2 החזיר תגובה ריקה מ-{base}')
-                    continue
-                data = json.loads(text)
-            items = (
-                data.get('data', {}).get('feed', {}).get('feed_items') or
-                data.get('feed_items') or
-                data.get('items') or
-                []
-            )
-            return items
-        except Exception as e:
-            logging.warning(f'שגיאה ביד2 ({base}): {e}')
-            continue
-    return []
+    # ה-endpoint הנוכחי של יד2
+    base = 'https://gw.yad2.co.il/feed-search-legacy/realestate/rent'
+    url = base + '?' + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers=YAD2_HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            raw = resp.read()
+            try:
+                raw = _gzip.decompress(raw)
+            except Exception:
+                pass
+            text = raw.decode('utf-8')
+            if not text.strip():
+                logging.warning('יד2 החזיר תגובה ריקה')
+                return []
+            data = json.loads(text)
+        return (
+            data.get('data', {}).get('feed', {}).get('feed_items') or
+            data.get('feed_items') or []
+        )
+    except Exception as e:
+        logging.warning(f'שגיאה ביד2: {e}')
+        return []
+
+
+def yad2_search_page(city_id: str) -> list:
+    """גיבוי: סריקת דף HTML של תוצאות חיפוש ביד2."""
+    import random, gzip as _gzip
+    time.sleep(random.uniform(2, 4))
+    url = (
+        f'https://www.yad2.co.il/realestate/rent'
+        f'?city={city_id}&rooms={ROOMS_MIN}-{ROOMS_MAX}&price=0-{PRICE_MAX}'
+        f'&property=1,3,4,6,7,25'
+    )
+    html_headers = dict(YAD2_HEADERS)
+    html_headers['Accept'] = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+    req = urllib.request.Request(url, headers=html_headers)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            raw = resp.read()
+            try:
+                raw = _gzip.decompress(raw)
+            except Exception:
+                pass
+            html = raw.decode('utf-8')
+        # חילוץ __NEXT_DATA__ JSON שמוטמע בדף
+        m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.DOTALL)
+        if not m:
+            logging.warning('לא נמצא __NEXT_DATA__ בדף יד2')
+            return []
+        page_data = json.loads(m.group(1))
+        # ניווט בעץ JSON
+        props = page_data.get('props', {}).get('pageProps', {})
+        items = (
+            props.get('dehydratedState', {}).get('queries', [{}])[0]
+            .get('state', {}).get('data', {}).get('feed_items') or
+            props.get('feed', {}).get('feed_items') or []
+        )
+        return items
+    except Exception as e:
+        logging.warning(f'שגיאה בסריקת דף יד2: {e}')
+        return []
 
 def fetch_city(city_id: str) -> list:
-    return yad2_fetch({
-        'city':     city_id,
-        'property': '1,3,4,6,7,25',   # דירה, יחידת דיור, קוטג', וכו'
-        'rooms':    f'{ROOMS_MIN}-{ROOMS_MAX}',
-        'price':    f'0-{PRICE_MAX}',
+    items = yad2_fetch({
+        'city':        city_id,
+        'property':    '1,3,4,6,7,25',
+        'rooms':       f'{ROOMS_MIN}-{ROOMS_MAX}',
+        'price':       f'0-{PRICE_MAX}',
         'forceLdLoad': 'true',
     })
+    if not items:
+        # גיבוי: סריקת דף HTML
+        items = yad2_search_page(city_id)
+    return items
 
 def fetch_moshav(name: str) -> list:
     """חיפוש לפי שם יישוב חופשי — לא תמיד מחזיר תוצאות."""
