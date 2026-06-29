@@ -21,14 +21,15 @@ const COL = {
   BUDGET:        11,
   MATCHING:      12,
   REGION:        13,
-  QUESTIONS_DATE:14
+  QUESTIONS_DATE:14,
+  DESCRIPTION:   15
 };
 
 const HEADERS = [
   "מס' קול קורא", 'שם הקול קורא', 'משרד מפרסם', 'סטטוס',
   'תאריך פרסום', 'הגשה עד', 'קטגוריות',
   'קישור למבחן תמיכה', 'תיקיית Drive', 'מזהי מיילים', 'הערות',
-  'תקציב (ש"ח)', 'השתתפות עצמית', 'אזור', 'מועד שאלות'
+  'תקציב (ש"ח)', 'השתתפות עצמית', 'אזור', 'מועד שאלות', 'תיאור (קול מגן)'
 ];
 
 const ISRAELI_MINISTRIES = [
@@ -124,7 +125,8 @@ function getSheetData() {
       budget:        String(r[COL.BUDGET]         || '').trim(),
       matching:      String(r[COL.MATCHING]       || '').trim(),
       region:        String(r[COL.REGION]         || '').trim(),
-      questionsDate: formatCellDate(r[COL.QUESTIONS_DATE])
+      questionsDate: formatCellDate(r[COL.QUESTIONS_DATE]),
+      description:   String(r[COL.DESCRIPTION]    || '').trim()
     });
   }
   return { calls: calls };
@@ -134,16 +136,7 @@ function getCallDetails(callNumber) {
   var data = getSheetData();
   for (var i = 0; i < data.calls.length; i++) {
     if (data.calls[i].callNumber === callNumber) {
-      var call = data.calls[i];
-      // נסה לשלוף תיאור מ-kolmagen לפי ה-ID השמור בהערות
-      var kolmagenId = String(call.notes || '').match(/kolmagen:([^\s|]+)/);
-      if (kolmagenId) {
-        try {
-          var desc = getKolmagenDescription_(kolmagenId[1]);
-          if (desc) call.description = desc;
-        } catch(e) {}
-      }
-      return call;
+      return data.calls[i];
     }
   }
   return null;
@@ -1188,7 +1181,8 @@ function syncFromKolmagen() {
     var kolmagenId  = String(c.id || '').trim();
 
     // חלץ תקציב והשתתפות עצמית מה-description
-    var financials = extractFinancialData(String(c.description || ''));
+    var description = String(c.description || '').trim();
+    var financials = extractFinancialData(description);
     var budget   = financials.budget   || String(c.budget || '').trim();
     var matching = financials.matching || '';
 
@@ -1201,7 +1195,7 @@ function syncFromKolmagen() {
     }
 
     if (found === -1) {
-      var newRow = new Array(15).fill('');
+      var newRow = new Array(16).fill('');
       newRow[COL.CALL_NUMBER]  = callNum;
       newRow[COL.NAME]         = name;
       newRow[COL.MINISTRY]     = ministry;
@@ -1213,6 +1207,7 @@ function syncFromKolmagen() {
       newRow[COL.BUDGET]       = budget;
       newRow[COL.MATCHING]     = matching;
       newRow[COL.NOTES]        = kolmagenId ? 'kolmagen:' + kolmagenId : '';
+      newRow[COL.DESCRIPTION]  = description;
       sheet.appendRow(newRow);
       rows.push(newRow);
       Logger.log('חדש: ' + callNum + ' | ' + name);
@@ -1235,6 +1230,7 @@ function syncFromKolmagen() {
       upd(COL.SUPPORT_LINK, supportLink);
       upd(COL.BUDGET,       budget);
       upd(COL.MATCHING,     matching);
+      upd(COL.DESCRIPTION,  description);
       // שמור kolmagen ID בהערות אם לא קיים
       if (kolmagenId && String(rows[ri][COL.NOTES]).indexOf('kolmagen:') === -1) {
         var note = String(rows[ri][COL.NOTES]).trim();
