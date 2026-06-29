@@ -49,14 +49,29 @@ header h1 { font-size: 1.2rem; }
 /* files */
 .files-list { list-style: none; }
 .files-list li { display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: .88rem; }
+  padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: .88rem; gap: 8px; }
 .files-list li:last-child { border-bottom: none; }
-.file-name { color: #1a73e8; text-decoration: none; word-break: break-all; }
+.file-name { color: #1a73e8; text-decoration: none; word-break: break-all; flex: 1; }
 .file-name:hover { text-decoration: underline; }
-.file-size { color: #888; font-size: .78rem; white-space: nowrap; margin-right: 8px; }
+.file-size { color: #888; font-size: .78rem; white-space: nowrap; }
 .btn-del { background: none; border: 1px solid #e57373; color: #c62828;
-  border-radius: 4px; padding: 3px 8px; cursor: pointer; font-size: .78rem; }
+  border-radius: 4px; padding: 3px 8px; cursor: pointer; font-size: .78rem; white-space: nowrap; }
 .btn-del:hover { background: #fdecea; }
+
+/* kolmagen available files */
+.avail-list { list-style: none; }
+.avail-list li { display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: .88rem; gap: 8px; }
+.avail-list li:last-child { border-bottom: none; }
+.avail-name { flex: 1; word-break: break-word; }
+.badge-downloaded { background: #e9f7ef; color: #1e8449; font-size: .75rem;
+  padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.btn-dl-single { background: #1a73e8; color: #fff; border: none; border-radius: 4px;
+  padding: 4px 12px; cursor: pointer; font-size: .8rem; white-space: nowrap; }
+.btn-dl-single:hover { background: #1558b0; }
+.btn-dl-single:disabled { background: #aaa; cursor: default; }
+.section-title { font-size: .78rem; color: #888; font-weight: 600;
+  text-transform: uppercase; margin: 16px 0 8px; }
 
 /* upload / download */
 .upload-section { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -171,23 +186,42 @@ header h1 { font-size: 1.2rem; }
 
   <!-- Files -->
   <div class="card">
-    <div class="card-title">מסמכים ותיקיית Drive</div>
+    <div class="card-title">מסמכים</div>
+
+    <!-- קבצים שכבר בDrive -->
+    <div class="section-title">קבצים בתיקיית Drive</div>
     <ul class="files-list" id="filesList">
-      <li style="color:#aaa">טוען קבצים...</li>
+      <li style="color:#aaa">טוען...</li>
     </ul>
-    <div class="upload-section">
-      <!-- העלאה מהמחשב -->
-      <div class="upload-row">
-        <input type="file" id="localFile" multiple>
-        <button class="btn-upload" onclick="uploadLocalFile()">העלה קובץ</button>
+
+    <!-- קבצים זמינים מקול מגן -->
+    <div id="kolmagenFilesSection" style="display:none">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px;border-top:1px solid #eee;padding-top:14px">
+        <div class="section-title" style="margin:0">קבצים זמינים בקול מגן</div>
+        <button class="btn-clear" style="font-size:.8rem" onclick="loadKolmagenFiles()">רענן רשימה</button>
       </div>
-      <!-- הורדה מ-URL -->
-      <div class="upload-row">
-        <input type="text" id="dlUrl" placeholder="הדבק קישור להורדה (https://...)">
-        <button class="btn-dl" onclick="downloadFromUrl()">הורד מקישור</button>
-      </div>
-      <div class="status-msg" id="fileMsg"></div>
+      <ul class="avail-list" id="availList" style="margin-top:8px">
+        <li style="color:#aaa">לחץ "רענן רשימה" לטעינה</li>
+      </ul>
+      <div class="status-msg" id="availMsg"></div>
     </div>
+
+    <!-- הוספה ידנית -->
+    <div style="margin-top:16px;border-top:1px solid #eee;padding-top:14px">
+      <div class="section-title">הוספה ידנית</div>
+      <div class="upload-section">
+        <div class="upload-row">
+          <input type="file" id="localFile" multiple>
+          <button class="btn-upload" onclick="uploadLocalFile()">העלה מהמחשב</button>
+        </div>
+        <div class="upload-row">
+          <input type="text" id="dlUrl" placeholder="הדבק קישור להורדה (https://...)">
+          <button class="btn-dl" onclick="downloadFromUrl()">הורד מקישור</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="status-msg" id="fileMsg" style="margin-top:8px"></div>
   </div>
 
 </div>
@@ -296,6 +330,13 @@ function renderDetails(d) {
     if (sel.options[i].value === d.status) { sel.selectedIndex = i; break; }
   }
 
+  // הצג טא קטע קבצי קול מגן רק אם יש ID
+  if (d.notes && /kolmagen:/.test(d.notes)) {
+    document.getElementById('kolmagenFilesSection').style.display = 'block';
+    // טעינה אוטומטית של רשימת הקבצים
+    setTimeout(loadKolmagenFiles, 500);
+  }
+
   if (d.notes) document.getElementById('notesField').value = d.notes;
 
   document.getElementById('mainContent').style.display = 'block';
@@ -371,12 +412,14 @@ function loadFiles(folderId) {
 }
 
 function renderFiles(files) {
+  driveFileNames = {};
   var ul = document.getElementById('filesList');
   if (!files || !files.length) {
     ul.innerHTML = '<li style="color:#aaa">אין קבצים בתיקייה</li>';
     return;
   }
   ul.innerHTML = files.map(function(f) {
+    driveFileNames[f.name] = true;
     var size = f.size > 1048576
       ? (f.size/1048576).toFixed(1) + ' MB'
       : Math.round(f.size/1024) + ' KB';
@@ -448,6 +491,79 @@ function setFileMsg(msg, type) {
 
 function escHtml(s) {
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Kolmagen available files ──
+
+var driveFileNames = {};  // שמות קבצים שכבר בDrive, לבדיקת כפילות
+
+function loadKolmagenFiles() {
+  var kolmagenId = getKolmagenId();
+  if (!kolmagenId) return;
+  var ul = document.getElementById('availList');
+  ul.innerHTML = '<li style="color:#aaa">טוען מקול מגן...</li>';
+  document.getElementById('availMsg').textContent = '';
+
+  google.script.run
+    .withSuccessHandler(function(files) {
+      if (!files || !files.length) {
+        ul.innerHTML = '<li style="color:#aaa">לא נמצאו קבצים בקול מגן</li>';
+        return;
+      }
+      ul.innerHTML = files.map(function(f, i) {
+        var already = !!driveFileNames[f.name];
+        var ext = f.name.split('.').pop().toLowerCase();
+        var icon = { pdf: '📄', doc: '📝', docx: '📝', xls: '📊', xlsx: '📊' }[ext] || '📎';
+        return '<li id="avail-' + i + '">' +
+          '<span class="avail-name">' + icon + ' ' + escHtml(f.name) + '</span>' +
+          (already
+            ? '<span class="badge-downloaded">✓ כבר בDrive</span>'
+            : '<button class="btn-dl-single" onclick="downloadKolmagenFile(' + i + ',\'' + escHtml(f.url) + '\',\'' + escHtml(f.name) + '\')">הורד ל-Drive</button>'
+          ) +
+          '</li>';
+      }).join('');
+    })
+    .withFailureHandler(function(err) {
+      document.getElementById('availMsg').textContent = 'שגיאה: ' + err.message;
+      document.getElementById('availMsg').className = 'status-msg error';
+    })
+    .getKolmagenFileList(kolmagenId);
+}
+
+function downloadKolmagenFile(idx, url, name) {
+  if (!callData || !callData.driveFolder) { setAvailMsg('לא נמצאה תיקיית Drive', 'error'); return; }
+  var btn = document.querySelector('#avail-' + idx + ' button');
+  if (btn) { btn.disabled = true; btn.textContent = 'מוריד...'; }
+  setAvailMsg('');
+
+  google.script.run
+    .withSuccessHandler(function(fname) {
+      driveFileNames[fname] = true;
+      var li = document.getElementById('avail-' + idx);
+      if (li) {
+        var old = li.querySelector('button');
+        if (old) { var span = document.createElement('span'); span.className = 'badge-downloaded'; span.textContent = '✓ כבר בDrive'; old.replaceWith(span); }
+      }
+      setAvailMsg('✓ הורד: ' + fname, 'ok');
+      loadFiles(callData.driveFolder);
+    })
+    .withFailureHandler(function(err) {
+      if (btn) { btn.disabled = false; btn.textContent = 'הורד ל-Drive'; }
+      setAvailMsg('שגיאה: ' + err.message, 'error');
+    })
+    .downloadSingleFileToDrive(callData.driveFolder, url, name);
+}
+
+function getKolmagenId() {
+  if (!callData || !callData.notes) return null;
+  var m = String(callData.notes).match(/kolmagen:([^\s|]+)/);
+  return m ? m[1] : null;
+}
+
+function setAvailMsg(msg, type) {
+  var el = document.getElementById('availMsg');
+  el.textContent = msg;
+  el.className = 'status-msg' + (type ? ' ' + type : '');
 }
 
 // ── Drive server functions (must exist in Code.gs) ──

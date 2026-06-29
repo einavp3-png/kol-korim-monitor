@@ -815,6 +815,45 @@ function downloadUrlToDrive(folderId, url) {
   return fname;
 }
 
+// מחזיר רשימת קבצים זמינים לקול קורא מה-API של קול מגן
+function getKolmagenFileList(kolmagenId) {
+  if (!kolmagenId) return [];
+  var token = kolmagenGetToken();
+  var resp = UrlFetchApp.fetch(
+    KOLMAGEN_API_BASE + '/municipality/calls/' + kolmagenId,
+    { method: 'get', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' }, muteHttpExceptions: true }
+  );
+  if (resp.getResponseCode() !== 200) throw new Error('קול מגן החזיר שגיאה ' + resp.getResponseCode());
+  var call = JSON.parse(resp.getContentText());
+  var all = (call.criteriaDocuments || []).concat(call.requiredDocumentsFiles || []);
+  return all.map(function(f) {
+    var url  = String(f.url || f.downloadUrl || f.link || '').trim();
+    var name = String(f.name || f.fileName || f.title || '').trim();
+    if (!name && url) name = decodeURIComponent(url.split('/').pop().split('?')[0]) || 'קובץ';
+    return { name: name, url: url };
+  }).filter(function(f) { return f.url; });
+}
+
+// מוריד קובץ בודד ל-Drive לפי URL ושם (עם בדיקת כפילות)
+function downloadSingleFileToDrive(folderId, fileUrl, fileName) {
+  if (!folderId) throw new Error('לא נמצאה תיקיית Drive לקול הקורא');
+  var folder = DriveApp.getFolderById(folderId);
+
+  // בדיקת כפילות לפי שם
+  var existing = folder.getFilesByName(fileName);
+  if (existing.hasNext()) throw new Error('הקובץ "' + fileName + '" כבר קיים בתיקייה');
+
+  var resp = UrlFetchApp.fetch(fileUrl, { muteHttpExceptions: true, followRedirects: true });
+  var code = resp.getResponseCode();
+  if (code !== 200) throw new Error('שגיאת רשת: HTTP ' + code);
+
+  var blob = resp.getBlob();
+  if (!fileName) fileName = decodeURIComponent(fileUrl.split('/').pop().split('?')[0]) || 'קובץ';
+  blob.setName(fileName);
+  folder.createFile(blob);
+  return fileName;
+}
+
 function deleteFileFromDrive(fileId) {
   DriveApp.getFileById(fileId).setTrashed(true);
   return true;
