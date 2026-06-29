@@ -1148,12 +1148,16 @@ function syncFromKolmagen() {
     var name        = String(c.requestType || c.title || c.subject || '').trim();
     var ministry    = String(c.officePublisher || c.publisher || '').trim();
     var status      = String(c.status || '').trim();
-    var budget      = String(c.budget || '').trim();
     var supportLink = String(c.supportTestLink || '').trim();
     var categories  = Array.isArray(c.categories) ? c.categories.join(', ') : String(c.category || '').trim();
     var publishDate = c.publishDate || c.startDate || '';
     var deadline    = c.expiryDate  || c.endDate   || '';
     var kolmagenId  = String(c.id || '').trim();
+
+    // חלץ תקציב והשתתפות עצמית מה-description
+    var financials = extractFinancialData(String(c.description || ''));
+    var budget   = financials.budget   || String(c.budget || '').trim();
+    var matching = financials.matching || '';
 
     if (!callNum && !name) return;
 
@@ -1174,6 +1178,7 @@ function syncFromKolmagen() {
       newRow[COL.CATEGORIES]   = categories;
       newRow[COL.SUPPORT_LINK] = supportLink;
       newRow[COL.BUDGET]       = budget;
+      newRow[COL.MATCHING]     = matching;
       newRow[COL.NOTES]        = kolmagenId ? 'kolmagen:' + kolmagenId : '';
       sheet.appendRow(newRow);
       rows.push(newRow);
@@ -1196,6 +1201,7 @@ function syncFromKolmagen() {
       upd(COL.CATEGORIES,   categories);
       upd(COL.SUPPORT_LINK, supportLink);
       upd(COL.BUDGET,       budget);
+      upd(COL.MATCHING,     matching);
       // שמור kolmagen ID בהערות אם לא קיים
       if (kolmagenId && String(rows[ri][COL.NOTES]).indexOf('kolmagen:') === -1) {
         var note = String(rows[ri][COL.NOTES]).trim();

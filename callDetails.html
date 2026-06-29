@@ -180,8 +180,25 @@ function val(v, fallback) { return (v && String(v).trim()) ? v : (fallback || nu
 function fmtBudget(b) {
   if (!b) return null;
   var n = String(b).replace(/[^\d]/g, '');
-  if (!n) return b;
+  if (!n) return b; // החזר טקסט כמו "לפי פירוט קול הקורא"
   return Number(n).toLocaleString('he-IL') + ' ₪';
+}
+
+function fmtDate(d) {
+  if (!d) return '—';
+  // אם כבר בפורמט dd/MM/yyyy — החזר כמו שהוא
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(d)) return d;
+  // אם yyyy-MM-dd
+  if (/^\d{4}-\d{2}-\d{2}/.test(d)) {
+    var p = d.slice(0,10).split('-');
+    return p[2] + '/' + p[1] + '/' + p[0];
+  }
+  // Date object as string — חלץ רק תאריך
+  var dt = new Date(d);
+  if (!isNaN(dt.getTime())) {
+    return ('0'+dt.getDate()).slice(-2) + '/' + ('0'+(dt.getMonth()+1)).slice(-2) + '/' + dt.getFullYear();
+  }
+  return d;
 }
 
 function loadData() {
@@ -212,9 +229,9 @@ function renderDetails(d) {
   setText('f-callNumber', d.callNumber);
   setText('f-ministry',   d.ministry);
   setText('f-name',       d.name);
-  setText('f-publishDate',d.publishDate);
-  setText('f-deadline',   d.deadline);
-  setText('f-questionsDate', d.questionsDate);
+  setText('f-publishDate',   fmtDate(d.publishDate));
+  setText('f-deadline',      fmtDate(d.deadline));
+  setText('f-questionsDate', fmtDate(d.questionsDate));
   setText('f-categories', d.categories);
   setText('f-budget',     fmtBudget(d.budget));
   setText('f-matching',   d.matching);
