@@ -90,21 +90,21 @@ tr:last-child td { border-bottom: none; }
 
   <!-- Stat Cards -->
   <div class="stats">
-    <div class="stat-card" onclick="filterByCard('all')" id="card-all">
-      <div class="stat-num" id="cnt-all">0</div>
-      <div class="stat-label">סה"כ קולות קוראים</div>
-    </div>
-    <div class="stat-card" onclick="filterByCard('active')" id="card-active">
-      <div class="stat-num" id="cnt-active">0</div>
-      <div class="stat-label">פעילים (חדש / בבדיקה)</div>
-    </div>
-    <div class="stat-card submitted" onclick="filterByCard('submitted')" id="card-submitted">
-      <div class="stat-num" id="cnt-submitted">0</div>
-      <div class="stat-label">הוגשו</div>
-    </div>
     <div class="stat-card urgent" onclick="filterByCard('urgent')" id="card-urgent">
       <div class="stat-num" id="cnt-urgent">0</div>
       <div class="stat-label">דחופים (≤14 יום)</div>
+    </div>
+    <div class="stat-card submitted" onclick="filterByCard('submitted')" id="card-submitted">
+      <div class="stat-num" id="cnt-submitted">0</div>
+      <div class="stat-label">הוגשו / אושרו</div>
+    </div>
+    <div class="stat-card active" onclick="filterByCard('active')" id="card-active">
+      <div class="stat-num" id="cnt-active">0</div>
+      <div class="stat-label">בטיפול פעיל</div>
+    </div>
+    <div class="stat-card" onclick="filterByCard('all')" id="card-all">
+      <div class="stat-num" id="cnt-all">0</div>
+      <div class="stat-label">סה"כ קולות קוראים</div>
     </div>
   </div>
 
@@ -128,15 +128,14 @@ tr:last-child td { border-bottom: none; }
     <table>
       <thead>
         <tr>
-          <th>מס' קול קורא</th>
-          <th>שם</th>
-          <th>משרד</th>
-          <th>סטטוס</th>
-          <th>מועד הגשה סופי</th>
-          <th>תקציב</th>
-          <th>השתתפות</th>
-          <th>קישור GOV</th>
-          <th>פרטים</th>
+          <th style="width:90px">מס' קול קורא</th>
+          <th>שם הקול הקורא</th>
+          <th style="width:130px">משרד</th>
+          <th style="width:80px">סטטוס</th>
+          <th style="width:130px">הגשה עד</th>
+          <th style="width:110px">תקציב</th>
+          <th style="width:80px">קישור</th>
+          <th style="width:70px">פרטים</th>
         </tr>
       </thead>
       <tbody id="tableBody"></tbody>
@@ -173,14 +172,14 @@ function badgeClass(status) {
 }
 
 function updateStats() {
-  var today = new Date(); today.setHours(0,0,0,0);
   var cntAll = allCalls.length;
   var cntActive = 0, cntSubmitted = 0, cntUrgent = 0;
   allCalls.forEach(function(c) {
-    var s = c.status || 'חדש';
-    if (s === 'חדש' || s === 'בבדיקה') cntActive++;
-    if (s === 'הוגש') cntSubmitted++;
+    var s  = c.status || 'חדש';
     var dl = daysLeft(c.deadline);
+    var open = dl === null || dl >= 0;
+    if ((s === 'חדש' || s === 'בבדיקה') && open) cntActive++;
+    if (s === 'הוגש') cntSubmitted++;
     if (dl !== null && dl >= 0 && dl <= 14 && s !== 'הוגש' && s !== 'נדחה') cntUrgent++;
   });
   document.getElementById('cnt-all').textContent       = cntAll;
@@ -197,6 +196,16 @@ function filterByCard(card) {
   applyFilters();
 }
 
+function sortByDeadline(calls) {
+  return calls.slice().sort(function(a, b) {
+    var da = parseDate(a.deadline), db = parseDate(b.deadline);
+    if (!da && !db) return 0;
+    if (!da) return 1;
+    if (!db) return -1;
+    return da - db;
+  });
+}
+
 function applyFilters() {
   var search = (document.getElementById('searchInput').value || '').trim().toLowerCase();
   var status = document.getElementById('statusFilter').value;
@@ -205,11 +214,14 @@ function applyFilters() {
   var filtered = allCalls.filter(function(c) {
     var s  = c.status || 'חדש';
     var dl = daysLeft(c.deadline);
+    var open = dl === null || dl >= 0;
 
     // card filter
-    if (activeCard === 'active'    && !(s === 'חדש' || s === 'בבדיקה')) return false;
+    if (activeCard === 'active'    && !((s === 'חדש' || s === 'בבדיקה') && open)) return false;
     if (activeCard === 'submitted' && s !== 'הוגש') return false;
     if (activeCard === 'urgent'    && !(dl !== null && dl >= 0 && dl <= 14 && s !== 'הוגש' && s !== 'נדחה')) return false;
+    // ברירת מחדל (all) — הצג רק פתוחים
+    if (activeCard === 'all' && !open && s !== 'הוגש') return false;
 
     // status dropdown
     if (status && s !== status) return false;
@@ -222,7 +234,7 @@ function applyFilters() {
     return true;
   });
 
-  renderTable(filtered);
+  renderTable(sortByDeadline(filtered));
   document.getElementById('countLabel').textContent = 'מציג ' + filtered.length + ' מתוך ' + allCalls.length;
 }
 
@@ -248,23 +260,30 @@ function renderTable(calls) {
       dlClass = 'deadline-urgent';
     }
 
-    var govBtn = c.supportLink
-      ? '<a class="gov-link" href="' + c.supportLink + '" target="_blank">🔗 GOV</a>'
-      : '—';
+    // קישור: GOV או kolmagen
+    var linkBtn = '—';
+    if (c.supportLink) {
+      linkBtn = '<a class="gov-link" href="' + c.supportLink + '" target="_blank">🔗 GOV</a>';
+    } else if (c.notes) {
+      var km = String(c.notes).match(/kolmagen:([^\s|]+)/);
+      if (km) linkBtn = '<a class="gov-link" href="https://app.kolmagen.co.il/municipality/calls/' + km[1] + '" target="_blank">🔗 KM</a>';
+    }
 
-    var budget  = c.budget   ? c.budget.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' ₪' : '—';
-    var match   = c.matching || '—';
+    var budget = '—';
+    if (c.budget) {
+      var bn = String(c.budget).replace(/[^\d]/g, '');
+      budget = bn ? Number(bn).toLocaleString('he-IL') + ' ₪' : c.budget;
+    }
 
     return '<tr>' +
-      '<td>' + (c.callNumber || '—') + '</td>' +
-      '<td style="max-width:240px;word-break:break-word">' + (c.name || '—') + '</td>' +
+      '<td style="white-space:nowrap">' + (c.callNumber || '—') + '</td>' +
+      '<td>' + (c.name || '—') + '</td>' +
       '<td>' + (c.ministry || '—') + '</td>' +
       '<td><span class="badge ' + badgeClass(s) + '">' + s + '</span></td>' +
-      '<td class="' + dlClass + '">' + deadlineDisplay + '</td>' +
-      '<td>' + budget + '</td>' +
-      '<td>' + match + '</td>' +
-      '<td>' + govBtn + '</td>' +
-      '<td><button class="btn-details" onclick="openDetails(\'' + escHtml(c.callNumber) + '\')">פרטים</button></td>' +
+      '<td class="' + dlClass + '" style="white-space:nowrap">' + deadlineDisplay + '</td>' +
+      '<td style="white-space:nowrap">' + budget + '</td>' +
+      '<td>' + linkBtn + '</td>' +
+      '<td><button class="btn-details" onclick="openDetails(\'' + escHtml(c.callNumber) + '\')">← פרטים</button></td>' +
       '</tr>';
   });
 
@@ -272,7 +291,7 @@ function renderTable(calls) {
 }
 
 function openDetails(callNumber) {
-  window.location.href = APP_URL + '?id=' + encodeURIComponent(callNumber);
+  window.open(APP_URL + '?id=' + encodeURIComponent(callNumber), '_blank');
 }
 
 function clearFilters() {
