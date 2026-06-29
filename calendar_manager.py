@@ -219,23 +219,57 @@ def categorize_event(token, email, event, logger):
     return True
 
 
-def retroactive_categorize(token, logger, start_year=2026):
-    """מסווג רטרואקטיבית את כל האירועים מתחילת start_year."""
-    start_date = f'{start_year}-01-01'
-    end_date   = datetime.datetime.utcnow().strftime('%Y-%m-%d')
+def categorize_range(token, logger, start_date, end_date, label=''):
+    """מסווג אירועים בטווח תאריכים נתון לכל 3 המשתמשים."""
     total = 0
     for role, email in MANAGED_USERS.items():
-        logger.info(f'סיווג רטרואקטיבי: {role} ({email})')
+        logger.info(f'סיווג {label}: {role} ({email})')
         events = fetch_events(token, email, start_date, end_date, logger)
         count = sum(1 for e in events if categorize_event(token, email, e, logger))
         logger.info(f'  סווגו {count} אירועים')
         total += count
-    logger.info(f'סה"כ סווגו {total} אירועים')
+    logger.info(f'סה"כ סווגו {total} אירועים ({label})')
+    return total
+
+
+def retroactive_categorize(token, logger, start_year=2026):
+    """מסווג רטרואקטיבית: כל 2026 עד היום."""
+    start_date = f'{start_year}-01-01'
+    end_date   = datetime.datetime.utcnow().strftime('%Y-%m-%d')
+    return categorize_range(token, logger, start_date, end_date, label=f'כל {start_year} עד היום')
+
+
+def ongoing_categorize(token, logger, days_back=7):
+    """מסווג אירועים שוטף: שבוע אחורה ועד 60 יום קדימה."""
+    now        = datetime.datetime.utcnow()
+    start_date = (now - datetime.timedelta(days=days_back)).strftime('%Y-%m-%d')
+    end_date   = (now + datetime.timedelta(days=60)).strftime('%Y-%m-%d')
+    return categorize_range(token, logger, start_date, end_date, label='שוטף')
 
 
 # ============================================================
 # זיהוי התנגשויות
 # ============================================================
+def print_status(token, logger, days_ahead=14):
+    """מדפיס סיכום מצב: אירועים קרובים + התנגשויות."""
+    now        = datetime.datetime.utcnow()
+    start_date = now.strftime('%Y-%m-%d')
+    end_date   = (now + datetime.timedelta(days=days_ahead)).strftime('%Y-%m-%d')
+
+    logger.info(f'=== סטטוס יומנים — {now.strftime("%d/%m/%Y %H:%M")} ===')
+    for role, email in MANAGED_USERS.items():
+        events = fetch_events(token, email, start_date, end_date, logger)
+        logger.info(f'  {role}: {len(events)} אירועים ב-{days_ahead} ימים הקרובים')
+        for e in events[:5]:
+            start = e.get('start', {}).get('dateTime', '')[:16].replace('T', ' ')
+            cats  = ', '.join(e.get('categories', [])) or 'ללא קטגוריה'
+            logger.info(f'    {start} | {e.get("subject","")[:45]} | {cats}')
+
+    conflicts = find_conflicts(token, logger, days_ahead=days_ahead)
+    logger.info(f'סה"כ: {len(conflicts)} התנגשויות')
+    return conflicts
+
+
 def find_conflicts(token, logger, days_ahead=14):
     """מדפיס התנגשויות בין יומני 3 בעלי תפקידים."""
     start_date = datetime.datetime.utcnow().strftime('%Y-%m-%d')
@@ -301,11 +335,13 @@ def save_data(data):
 # ============================================================
 def main():
     parser = argparse.ArgumentParser(description='מנהל יומנים — לשכת ראש המועצה')
-    parser.add_argument('--setup-categories',   action='store_true', help='הגדר קטגוריות ב-Outlook')
-    parser.add_argument('--retroactive',        action='store_true', help='סיווג רטרואקטיבי מ-2026')
-    parser.add_argument('--conflicts',          action='store_true', help='זהה התנגשויות 14 ימים קדימה')
-    parser.add_argument('--days',  type=int, default=14, help='ימים קדימה לבדיקת התנגשויות')
-    parser.add_argument('--all',                action='store_true', help='הרץ את כל הפעולות')
+    parser.add_argument('--setup-categories', action='store_true', help='הגדר קטגוריות ב-Outlook')
+    parser.add_argument('--retroactive',      action='store_true', help='סיווג כל 2026 עד היום')
+    parser.add_argument('--ongoing',          action='store_true', help='סיווג שוטף: שבוע אחורה + 60 ימים קדימה')
+    parser.add_argument('--conflicts',        action='store_true', help='זהה התנגשויות')
+    parser.add_argument('--status',           action='store_true', help='בדיקת סטטוס מלאה (אירועים + התנגשויות)')
+    parser.add_argument('--days', type=int, default=14, help='ימים קדימה לבדיקת התנגשויות/סטטוס')
+    parser.add_argument('--all',              action='store_true', help='הרץ הכל: קטגוריות + שוטף + רטרואקטיבי + סטטוס')
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -325,13 +361,20 @@ def main():
         setup_all_categories(token, logger)
 
     if args.retroactive or args.all:
-        logger.info('--- סיווג רטרואקטיבי ---')
+        logger.info('--- סיווג רטרואקטיבי (כל 2026 עד היום) ---')
         retroactive_categorize(token, logger)
 
-    if args.conflicts or args.all:
+    if args.ongoing or args.all:
+        logger.info('--- סיווג שוטף (שבוע אחורה + 60 ימים קדימה) ---')
+        ongoing_categorize(token, logger)
+
+    if args.conflicts:
         logger.info('--- בדיקת התנגשויות ---')
-        conflicts = find_conflicts(token, logger, days_ahead=args.days)
-        data['conflicts'] = conflicts
+        data['conflicts'] = find_conflicts(token, logger, days_ahead=args.days)
+
+    if args.status or args.all:
+        logger.info('--- בדיקת סטטוס ---')
+        data['conflicts'] = print_status(token, logger, days_ahead=args.days)
 
     data['last_run'] = datetime.datetime.now().isoformat()
     save_data(data)
