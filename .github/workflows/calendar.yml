@@ -1,0 +1,81 @@
+name: Calendar Manager
+
+on:
+  schedule:
+    - cron: '0 5 * * 1'   # כל יום שני בשעה 08:00 (UTC+3) — בדיקת התנגשויות
+    - cron: '0 3 * * *'   # כל יום ב-06:00 — סיווג אירועים חדשים
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'פעולה לביצוע'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - setup-categories
+          - retroactive
+          - conflicts
+          - all
+
+jobs:
+  calendar-manager:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: הגדרת קטגוריות (ידני)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'setup-categories'
+        env:
+          CLIENT_ID:     ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          TENANT_ID:     ${{ secrets.TENANT_ID }}
+        run: python calendar_manager.py --setup-categories
+
+      - name: סיווג רטרואקטיבי (ידני)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'retroactive'
+        env:
+          CLIENT_ID:     ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          TENANT_ID:     ${{ secrets.TENANT_ID }}
+        run: python calendar_manager.py --retroactive
+
+      - name: בדיקת התנגשויות (ידני)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'conflicts'
+        env:
+          CLIENT_ID:     ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          TENANT_ID:     ${{ secrets.TENANT_ID }}
+        run: python calendar_manager.py --conflicts --days 14
+
+      - name: הכל (ידני)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'all'
+        env:
+          CLIENT_ID:     ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          TENANT_ID:     ${{ secrets.TENANT_ID }}
+        run: python calendar_manager.py --all
+
+      - name: סיווג יומי אוטומטי
+        if: github.event_name == 'schedule'
+        env:
+          CLIENT_ID:     ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          TENANT_ID:     ${{ secrets.TENANT_ID }}
+        run: python calendar_manager.py --retroactive --conflicts
+
+      - name: שמירת נתונים
+        run: |
+          git config --global user.email "kshomron123@gmail.com"
+          git config --global user.name "Calendar Bot"
+          git add data/ || true
+          git diff --staged --quiet || git commit -m "עדכון נתוני יומן $(date '+%Y-%m-%d %H:%M')"
+          git push || true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
