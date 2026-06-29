@@ -1115,7 +1115,173 @@ function testKolmagenApi() {
   }
 }
 
+function kolmagenGetCalls_() {
+  var token = kolmagenGetToken();
+  var resp = UrlFetchApp.fetch(
+    KOLMAGEN_API_BASE + '/municipality/calls?page=1&limit=5000&sortBy=publishDate&sortOrder=desc',
+    { method: 'get', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' }, muteHttpExceptions: true }
+  );
+  var raw = JSON.parse(resp.getContentText());
+  return Array.isArray(raw) ? raw : (raw.calls || (raw.data && raw.data.calls) || raw.data || []);
+}
+
+function fmtDate_(d) {
+  if (!d) return '';
+  var dt = new Date(d);
+  if (isNaN(dt.getTime())) return String(d);
+  return Utilities.formatDate(dt, 'Asia/Jerusalem', 'yyyy-MM-dd');
+}
+
+// שלב א: סנכרון נתוני קולות קוראים (ללא הורדת קבצים) — מהיר
 function syncFromKolmagen() {
+  Logger.log('=== SYNC FROM KOLMAGEN (נתונים בלבד) ===');
+  var calls = kolmagenGetCalls_();
+  Logger.log('קולות קוראים: ' + calls.length);
+
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheets()[0];
+  var rows  = sheet.getDataRange().getValues();
+  var updated = 0, added = 0;
+
+  calls.forEach(function(c) {
+    var callNum     = String(c.call_number || '').trim();
+    var name        = String(c.requestType || c.title || c.subject || '').trim();
+    var ministry    = String(c.officePublisher || c.publisher || '').trim();
+    var status      = String(c.status || '').trim();
+    var budget      = String(c.budget || '').trim();
+    var supportLink = String(c.supportTestLink || '').trim();
+    var categories  = Array.isArray(c.categories) ? c.categories.join(', ') : String(c.category || '').trim();
+    var publishDate = c.publishDate || c.startDate || '';
+    var deadline    = c.expiryDate  || c.endDate   || '';
+    var kolmagenId  = String(c.id || '').trim();
+
+    if (!callNum && !name) return;
+
+    var found = -1;
+    for (var r = 1; r < rows.length; r++) {
+      if (callNum && String(rows[r][COL.CALL_NUMBER]).trim() === callNum) { found = r; break; }
+      if (!callNum && name && String(rows[r][COL.NAME]).trim() === name)  { found = r; break; }
+    }
+
+    if (found === -1) {
+      var newRow = new Array(15).fill('');
+      newRow[COL.CALL_NUMBER]  = callNum;
+      newRow[COL.NAME]         = name;
+      newRow[COL.MINISTRY]     = ministry;
+      newRow[COL.STATUS]       = status;
+      newRow[COL.PUBLISH_DATE] = fmtDate_(publishDate);
+      newRow[COL.DEADLINE]     = fmtDate_(deadline);
+      newRow[COL.CATEGORIES]   = categories;
+      newRow[COL.SUPPORT_LINK] = supportLink;
+      newRow[COL.BUDGET]       = budget;
+      newRow[COL.NOTES]        = kolmagenId ? 'kolmagen:' + kolmagenId : '';
+      sheet.appendRow(newRow);
+      rows.push(newRow);
+      Logger.log('חדש: ' + callNum + ' | ' + name);
+      added++;
+    } else {
+      var ri = found;
+      var changed = false;
+      function upd(col, val) {
+        if (val && !String(rows[ri][col]).trim()) {
+          sheet.getRange(ri+1, col+1).setValue(val);
+          rows[ri][col] = val;
+          changed = true;
+        }
+      }
+      upd(COL.MINISTRY,     ministry);
+      upd(COL.STATUS,       status);
+      upd(COL.PUBLISH_DATE, fmtDate_(publishDate));
+      upd(COL.DEADLINE,     fmtDate_(deadline));
+      upd(COL.CATEGORIES,   categories);
+      upd(COL.SUPPORT_LINK, supportLink);
+      upd(COL.BUDGET,       budget);
+      // שמור kolmagen ID בהערות אם לא קיים
+      if (kolmagenId && String(rows[ri][COL.NOTES]).indexOf('kolmagen:') === -1) {
+        var note = String(rows[ri][COL.NOTES]).trim();
+        sheet.getRange(ri+1, COL.NOTES+1).setValue((note ? note + ' | ' : '') + 'kolmagen:' + kolmagenId);
+        rows[ri][COL.NOTES] = note + 'kolmagen:' + kolmagenId;
+        changed = true;
+      }
+      if (changed) Logger.log('עודכן: ' + callNum + ' | ' + name);
+      updated++;
+    }
+  });
+
+  Logger.log('סיום: ' + added + ' חדשים, ' + updated + ' עודכנו');
+}
+
+// שלב ב: הורדת קבצים מ-Firebase ל-Drive (הרץ אחרי syncFromKolmagen)
+function downloadKolmagenFiles() {
+  Logger.log('=== DOWNLOAD KOLMAGEN FILES ===');
+  var calls = kolmagenGetCalls_();
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheets()[0];
+  var rows  = sheet.getDataRange().getValues();
+  var filesDownloaded = 0, skipped = 0;
+  var startTime = new Date().getTime();
+
+  calls.forEach(function(c) {
+    // עצור אם נשאר פחות מ-60 שניות
+    if (new Date().getTime() - startTime > 300000) {
+      Logger.log('עצירה לפני timeout — הרץ שוב להמשך');
+      return;
+    }
+
+    var allFiles = (c.criteriaDocuments || []).concat(c.requiredDocumentsFiles || []);
+    if (allFiles.length === 0) return;
+
+    var callNum = String(c.call_number || '').trim();
+    var name    = String(c.requestType || c.title || '').trim();
+
+    // מצא שורה בגיליון
+    var found = -1;
+    for (var r = 1; r < rows.length; r++) {
+      if (callNum && String(rows[r][COL.CALL_NUMBER]).trim() === callNum) { found = r; break; }
+      if (!callNum && name && String(rows[r][COL.NAME]).trim() === name)  { found = r; break; }
+    }
+
+    // קבל או צור תיקיית Drive
+    var folderId = found !== -1 ? String(rows[found][COL.DRIVE_FOLDER] || '').trim() : '';
+    if (!folderId) {
+      var folderName = (callNum || name).replace(/[\/\\:*?"<>|]/g, '-');
+      var driveFolder = getOrCreateFolder(folderName);
+      folderId = driveFolder.getId();
+      if (found !== -1) {
+        sheet.getRange(found+1, COL.DRIVE_FOLDER+1).setValue(folderId);
+        rows[found][COL.DRIVE_FOLDER] = folderId;
+      }
+    }
+
+    var driveFolder = DriveApp.getFolderById(folderId);
+    var existingFiles = {};
+    var fi = driveFolder.getFiles();
+    while (fi.hasNext()) { existingFiles[fi.next().getName()] = true; }
+
+    allFiles.forEach(function(f) {
+      if (!f.url || existingFiles[f.name]) { skipped++; return; }
+      try {
+        var blob = UrlFetchApp.fetch(f.url, { muteHttpExceptions: true }).getBlob();
+        blob.setName(f.name);
+        driveFolder.createFile(blob);
+        filesDownloaded++;
+        Logger.log('הורד: ' + f.name);
+      } catch(err) {
+        Logger.log('שגיאה: ' + f.name + ' — ' + err.message);
+      }
+    });
+  });
+
+  Logger.log('סיום: ' + filesDownloaded + ' קבצים הורדו, ' + skipped + ' כבר קיימים');
+}
+
+// גרסה ישנה — אל תשתמשי בה, היא גורמת לtimeout
+function syncFromKolmagen_withFiles() {
+  syncFromKolmagen();
+  downloadKolmagenFiles();
+}
+
+function syncFromKolmagen_OLD_() {
   Logger.log('=== SYNC FROM KOLMAGEN ===');
   var token = kolmagenGetToken();
   Logger.log('התחברות הצליחה');
@@ -1138,13 +1304,6 @@ function syncFromKolmagen() {
   var rows  = sheet.getDataRange().getValues();
 
   var updated = 0, added = 0, filesDownloaded = 0;
-
-  function fmtDate(d) {
-    if (!d) return '';
-    var dt = new Date(d);
-    if (isNaN(dt.getTime())) return String(d);
-    return Utilities.formatDate(dt, 'Asia/Jerusalem', 'yyyy-MM-dd');
-  }
 
   calls.forEach(function(c) {
     var callNum     = String(c.call_number || '').trim();
@@ -1172,8 +1331,8 @@ function syncFromKolmagen() {
       newRow[COL.NAME]         = name;
       newRow[COL.MINISTRY]     = ministry;
       newRow[COL.STATUS]       = status;
-      newRow[COL.PUBLISH_DATE] = fmtDate(publishDate);
-      newRow[COL.DEADLINE]     = fmtDate(deadline);
+      newRow[COL.PUBLISH_DATE] = fmtDate_(publishDate);
+      newRow[COL.DEADLINE]     = fmtDate_(deadline);
       newRow[COL.CATEGORIES]   = categories;
       newRow[COL.SUPPORT_LINK] = supportLink;
       newRow[COL.BUDGET]       = budget;
@@ -1193,8 +1352,8 @@ function syncFromKolmagen() {
       }
       upd(COL.MINISTRY,     ministry);
       upd(COL.STATUS,       status);
-      upd(COL.PUBLISH_DATE, fmtDate(publishDate));
-      upd(COL.DEADLINE,     fmtDate(deadline));
+      upd(COL.PUBLISH_DATE, fmtDate_(publishDate));
+      upd(COL.DEADLINE,     fmtDate_(deadline));
       upd(COL.CATEGORIES,   categories);
       upd(COL.SUPPORT_LINK, supportLink);
       upd(COL.BUDGET,       budget);
