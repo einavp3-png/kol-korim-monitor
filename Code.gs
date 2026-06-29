@@ -1065,20 +1065,13 @@ function testKolmagenApi() {
   try {
     Logger.log('מתחבר ל-kolmagen API...');
     var data = kolmagenFetchCalls();
-    if (Array.isArray(data)) {
-      Logger.log('נמצאו ' + data.length + ' קולות קוראים');
-      if (data.length > 0) {
-        Logger.log('שדות זמינים: ' + Object.keys(data[0]).join(', '));
-        Logger.log('דוגמה ראשונה: ' + JSON.stringify(data[0]).substring(0, 800));
-      }
-    } else if (data && data.calls) {
-      Logger.log('נמצאו ' + data.calls.length + ' קולות קוראים');
-      if (data.calls.length > 0) {
-        Logger.log('שדות זמינים: ' + Object.keys(data.calls[0]).join(', '));
-        Logger.log('דוגמה ראשונה: ' + JSON.stringify(data.calls[0]).substring(0, 800));
-      }
-    } else {
-      Logger.log('מבנה הנתונים: ' + JSON.stringify(data).substring(0, 500));
+    var calls = Array.isArray(data) ? data
+      : (data.calls || (data.data && data.data.calls) || data.data || []);
+    Logger.log('נמצאו ' + calls.length + ' קולות קוראים');
+    if (calls.length > 0) {
+      Logger.log('שדות זמינים: ' + Object.keys(calls[0]).join(', '));
+      Logger.log('דוגמה - קול 1: ' + JSON.stringify(calls[0]));
+      if (calls.length > 1) Logger.log('דוגמה - קול 2: ' + JSON.stringify(calls[1]));
     }
   } catch(e) {
     Logger.log('שגיאה: ' + e.message);
