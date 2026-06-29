@@ -1063,18 +1063,55 @@ function kolmagenFetchCalls() {
 
 function testKolmagenApi() {
   try {
-    Logger.log('מתחבר ל-kolmagen API...');
-    var data = kolmagenFetchCalls();
-    var calls = Array.isArray(data) ? data
-      : (data.calls || (data.data && data.data.calls) || data.data || []);
-    Logger.log('נמצאו ' + calls.length + ' קולות קוראים');
+    Logger.log('=== TEST KOLMAGEN API ===');
+    var token = kolmagenGetToken();
+    Logger.log('התחברות הצליחה');
+
+    // שלב 1: רשימת קולות קוראים
+    var resp = UrlFetchApp.fetch(
+      KOLMAGEN_API_BASE + '/municipality/calls?page=1&limit=5000&sortBy=publishDate&sortOrder=desc',
+      { method: 'get', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' }, muteHttpExceptions: true }
+    );
+    var raw = JSON.parse(resp.getContentText());
+    var calls = Array.isArray(raw) ? raw : (raw.calls || (raw.data && raw.data.calls) || raw.data || []);
+    Logger.log('סה"כ קולות קוראים: ' + calls.length);
+
     if (calls.length > 0) {
-      Logger.log('שדות זמינים: ' + Object.keys(calls[0]).join(', '));
-      Logger.log('דוגמה - קול 1: ' + JSON.stringify(calls[0]));
-      if (calls.length > 1) Logger.log('דוגמה - קול 2: ' + JSON.stringify(calls[1]));
+      Logger.log('--- שדות ברשימה ---');
+      Logger.log(Object.keys(calls[0]).join(', '));
+      Logger.log('--- קול קורא לדוגמה ---');
+      Logger.log(JSON.stringify(calls[0]));
+
+      // שלב 2: פרטי קול קורא בודד (אולי יש שם קבצים ותקציב)
+      var callId = calls[0].id || calls[0]._id || calls[0].callId;
+      if (callId) {
+        Logger.log('--- פרטים מורחבים של קול ' + callId + ' ---');
+        var detailResp = UrlFetchApp.fetch(
+          KOLMAGEN_API_BASE + '/municipality/calls/' + callId,
+          { method: 'get', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' }, muteHttpExceptions: true }
+        );
+        Logger.log('Status: ' + detailResp.getResponseCode());
+        Logger.log(detailResp.getContentText().substring(0, 2000));
+
+        // שלב 3: נסה endpoint של קבצים
+        var filesResp = UrlFetchApp.fetch(
+          KOLMAGEN_API_BASE + '/municipality/calls/' + callId + '/files',
+          { method: 'get', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' }, muteHttpExceptions: true }
+        );
+        Logger.log('--- קבצים (status ' + filesResp.getResponseCode() + ') ---');
+        Logger.log(filesResp.getContentText().substring(0, 1000));
+
+        // שלב 4: נסה endpoint של documents
+        var docsResp = UrlFetchApp.fetch(
+          KOLMAGEN_API_BASE + '/municipality/calls/' + callId + '/documents',
+          { method: 'get', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' }, muteHttpExceptions: true }
+        );
+        Logger.log('--- מסמכים (status ' + docsResp.getResponseCode() + ') ---');
+        Logger.log(docsResp.getContentText().substring(0, 1000));
+      }
     }
   } catch(e) {
-    Logger.log('שגיאה: ' + e.message);
+    Logger.log('שגיאה: ' + e.message + '\n' + e.stack);
   }
 }
 
