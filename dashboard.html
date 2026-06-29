@@ -186,7 +186,7 @@ function updateStats() {
     var open = dl === null || dl >= 0;
     if ((s === 'חדש' || s === 'בבדיקה') && open) cntActive++;
     if (s === 'הוגש') cntSubmitted++;
-    if (dl !== null && dl >= 0 && dl <= 14 && s !== 'הוגש' && s !== 'נדחה') cntUrgent++;
+    if ((s === 'חדש' || s === 'בבדיקה') && open && dl !== null && dl <= 14) cntUrgent++;
   });
   document.getElementById('cnt-all').textContent       = cntAll;
   document.getElementById('cnt-active').textContent    = cntActive;
@@ -223,7 +223,7 @@ function applyFilters() {
 
     if (activeCard === 'active'    && !((s === 'חדש' || s === 'בבדיקה') && open)) return false;
     if (activeCard === 'submitted' && s !== 'הוגש') return false;
-    if (activeCard === 'urgent'    && !(dl !== null && dl >= 0 && dl <= 14 && s !== 'הוגש' && s !== 'נדחה')) return false;
+    if (activeCard === 'urgent'    && !((s === 'חדש' || s === 'בבדיקה') && open && dl !== null && dl <= 14)) return false;
     if (activeCard === 'all'       && !open && s !== 'הוגש') return false;
 
     if (status && s !== status) return false;
