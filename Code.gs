@@ -1019,6 +1019,158 @@ function diagnoseDriveFolders() {
   Logger.log('=== סיום אבחון ===');
 }
 
+// ───────── KOLMAGEN API ─────────
+
+var KOLMAGEN_API_KEY   = 'AIzaSyBspJsUucv-8ZYj7WaI2oaIHkdI7ZNzWQc';
+var KOLMAGEN_EMAIL     = 'einav@kshomron.co.il';
+var KOLMAGEN_PASSWORD  = 'EINAVIS56';
+var KOLMAGEN_API_BASE  = 'https://us-central1-kol-magen.cloudfunctions.net/api';
+
+function kolmagenGetToken() {
+  var resp = UrlFetchApp.fetch(
+    'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + KOLMAGEN_API_KEY,
+    {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ email: KOLMAGEN_EMAIL, password: KOLMAGEN_PASSWORD, returnSecureToken: true }),
+      muteHttpExceptions: true
+    }
+  );
+  var data = JSON.parse(resp.getContentText());
+  if (!data.idToken) throw new Error('Login failed: ' + resp.getContentText());
+  return data.idToken;
+}
+
+function kolmagenFetchCalls() {
+  var token = kolmagenGetToken();
+  var resp = UrlFetchApp.fetch(
+    KOLMAGEN_API_BASE + '/municipality/calls?page=1&limit=5000&sortBy=publishDate&sortOrder=desc',
+    {
+      method: 'get',
+      headers: {
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        'Origin': 'https://app.kolmagen.co.il'
+      },
+      muteHttpExceptions: true
+    }
+  );
+  Logger.log('Status: ' + resp.getResponseCode());
+  var text = resp.getContentText();
+  Logger.log('Response (first 500): ' + text.substring(0, 500));
+  return JSON.parse(text);
+}
+
+function testKolmagenApi() {
+  try {
+    Logger.log('מתחבר ל-kolmagen API...');
+    var data = kolmagenFetchCalls();
+    if (Array.isArray(data)) {
+      Logger.log('נמצאו ' + data.length + ' קולות קוראים');
+      if (data.length > 0) {
+        Logger.log('שדות זמינים: ' + Object.keys(data[0]).join(', '));
+        Logger.log('דוגמה ראשונה: ' + JSON.stringify(data[0]).substring(0, 800));
+      }
+    } else if (data && data.calls) {
+      Logger.log('נמצאו ' + data.calls.length + ' קולות קוראים');
+      if (data.calls.length > 0) {
+        Logger.log('שדות זמינים: ' + Object.keys(data.calls[0]).join(', '));
+        Logger.log('דוגמה ראשונה: ' + JSON.stringify(data.calls[0]).substring(0, 800));
+      }
+    } else {
+      Logger.log('מבנה הנתונים: ' + JSON.stringify(data).substring(0, 500));
+    }
+  } catch(e) {
+    Logger.log('שגיאה: ' + e.message);
+  }
+}
+
+function syncFromKolmagen() {
+  Logger.log('=== SYNC FROM KOLMAGEN ===');
+  var token = kolmagenGetToken();
+  Logger.log('התחברות הצליחה');
+
+  var resp = UrlFetchApp.fetch(
+    KOLMAGEN_API_BASE + '/municipality/calls?page=1&limit=5000&sortBy=publishDate&sortOrder=desc',
+    {
+      method: 'get',
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' },
+      muteHttpExceptions: true
+    }
+  );
+
+  var raw = JSON.parse(resp.getContentText());
+  var calls = Array.isArray(raw) ? raw : (raw.calls || raw.data || raw.items || []);
+  Logger.log('קולות קוראים: ' + calls.length);
+
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheets()[0];
+  var rows  = sheet.getDataRange().getValues();
+
+  var updated = 0, added = 0;
+
+  calls.forEach(function(c) {
+    // מספר קול קורא — ייתכן שמות שדה שונים
+    var callNum = String(c.callNumber || c.call_number || c.number || c.id || '').trim();
+    var name    = String(c.name || c.title || c.callName || '').trim();
+    var ministry = String(c.ministry || c.publisher || c.organization || '').trim();
+    var status  = String(c.status || '').trim();
+    var budget  = c.budget || c.totalBudget || c.amount || '';
+    var matching = c.matching || c.selfFunding || c.coFunding || '';
+    var deadline = c.deadline || c.submissionDate || c.endDate || '';
+    var publishDate = c.publishDate || c.createdAt || '';
+    var supportLink = c.link || c.url || c.supportLink || c.callLink || '';
+    var categories  = c.categories ? (Array.isArray(c.categories) ? c.categories.join(', ') : c.categories) : '';
+
+    if (!callNum && !name) return;
+
+    // חפש שורה קיימת
+    var found = -1;
+    for (var r = 1; r < rows.length; r++) {
+      if (String(rows[r][COL.CALL_NUMBER]).trim() === callNum && callNum) { found = r; break; }
+      if (String(rows[r][COL.NAME]).trim() === name && name && !callNum) { found = r; break; }
+    }
+
+    function fmtDate(d) {
+      if (!d) return '';
+      var dt = new Date(d);
+      if (isNaN(dt.getTime())) return String(d);
+      return Utilities.formatDate(dt, 'Asia/Jerusalem', 'yyyy-MM-dd');
+    }
+
+    if (found === -1) {
+      // שורה חדשה
+      var newRow = new Array(15).fill('');
+      newRow[COL.CALL_NUMBER]   = callNum;
+      newRow[COL.NAME]          = name;
+      newRow[COL.MINISTRY]      = ministry;
+      newRow[COL.STATUS]        = status;
+      newRow[COL.PUBLISH_DATE]  = fmtDate(publishDate);
+      newRow[COL.DEADLINE]      = fmtDate(deadline);
+      newRow[COL.CATEGORIES]    = categories;
+      newRow[COL.SUPPORT_LINK]  = supportLink;
+      newRow[COL.BUDGET]        = budget ? String(budget) : '';
+      newRow[COL.MATCHING]      = matching ? String(matching) : '';
+      sheet.appendRow(newRow);
+      rows.push(newRow);
+      added++;
+    } else {
+      // עדכן שדות חסרים
+      var r = found;
+      if (!rows[r][COL.MINISTRY]   && ministry)              { sheet.getRange(r+1, COL.MINISTRY+1).setValue(ministry);             rows[r][COL.MINISTRY] = ministry; }
+      if (!rows[r][COL.STATUS]     && status)                { sheet.getRange(r+1, COL.STATUS+1).setValue(status);                 rows[r][COL.STATUS] = status; }
+      if (!rows[r][COL.DEADLINE]   && deadline)              { sheet.getRange(r+1, COL.DEADLINE+1).setValue(fmtDate(deadline));    rows[r][COL.DEADLINE] = fmtDate(deadline); }
+      if (!rows[r][COL.SUPPORT_LINK] && supportLink)         { sheet.getRange(r+1, COL.SUPPORT_LINK+1).setValue(supportLink);     rows[r][COL.SUPPORT_LINK] = supportLink; }
+      if (!rows[r][COL.BUDGET]     && budget)                { sheet.getRange(r+1, COL.BUDGET+1).setValue(String(budget));         rows[r][COL.BUDGET] = budget; }
+      if (!rows[r][COL.MATCHING]   && matching)              { sheet.getRange(r+1, COL.MATCHING+1).setValue(String(matching));     rows[r][COL.MATCHING] = matching; }
+      if (!rows[r][COL.CATEGORIES] && categories)            { sheet.getRange(r+1, COL.CATEGORIES+1).setValue(categories);         rows[r][COL.CATEGORIES] = categories; }
+      updated++;
+    }
+  });
+
+  Logger.log('סיום: ' + added + ' שורות חדשות, ' + updated + ' שורות עודכנו');
+}
+
 // ───────── DIAGNOSTICS ─────────
 
 function diagnoseScan() {
