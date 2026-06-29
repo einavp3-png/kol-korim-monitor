@@ -1,0 +1,55 @@
+name: Housing Monitor — יד2
+
+on:
+  schedule:
+    # סריקה שעתית 7:00–23:00 (UTC 4:00–20:00)
+    - cron: '0 4-20 * * *'
+    # סיכום יומי ב-20:00 (UTC 17:00)
+    - cron: '0 17 * * *'
+  workflow_dispatch:
+    inputs:
+      daily:
+        description: 'שלח סיכום יומי עכשיו'
+        type: boolean
+        default: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Restore data cache
+        uses: actions/cache@v4
+        with:
+          path: data/
+          key: housing-data-${{ github.run_id }}
+          restore-keys: housing-data-
+
+      - name: Run housing monitor
+        env:
+          SMTP_HOST: smtp.gmail.com
+          SMTP_PORT: '587'
+          SMTP_USER: ${{ secrets.HOUSING_SMTP_USER }}
+          SMTP_PASS: ${{ secrets.HOUSING_SMTP_PASS }}
+        run: |
+          HOUR=$(date -u +%H)
+          if [ "$HOUR" = "17" ] || [ "${{ github.event.inputs.daily }}" = "true" ]; then
+            python housing_monitor.py --daily
+          else
+            python housing_monitor.py
+          fi
+
+      - name: Save data cache
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: data/
+          key: housing-data-${{ github.run_id }}
