@@ -1129,76 +1129,116 @@ function syncFromKolmagen() {
     }
   );
 
-  var raw = JSON.parse(resp.getContentText());
-  var calls = Array.isArray(raw) ? raw : (raw.calls || raw.data || raw.items || []);
+  var raw   = JSON.parse(resp.getContentText());
+  var calls = Array.isArray(raw) ? raw : (raw.calls || (raw.data && raw.data.calls) || raw.data || []);
   Logger.log('קולות קוראים: ' + calls.length);
 
   var ss    = SpreadsheetApp.openById(SHEET_ID);
   var sheet = ss.getSheets()[0];
   var rows  = sheet.getDataRange().getValues();
 
-  var updated = 0, added = 0;
+  var updated = 0, added = 0, filesDownloaded = 0;
+
+  function fmtDate(d) {
+    if (!d) return '';
+    var dt = new Date(d);
+    if (isNaN(dt.getTime())) return String(d);
+    return Utilities.formatDate(dt, 'Asia/Jerusalem', 'yyyy-MM-dd');
+  }
 
   calls.forEach(function(c) {
-    // מספר קול קורא — ייתכן שמות שדה שונים
-    var callNum = String(c.callNumber || c.call_number || c.number || c.id || '').trim();
-    var name    = String(c.name || c.title || c.callName || '').trim();
-    var ministry = String(c.ministry || c.publisher || c.organization || '').trim();
-    var status  = String(c.status || '').trim();
-    var budget  = c.budget || c.totalBudget || c.amount || '';
-    var matching = c.matching || c.selfFunding || c.coFunding || '';
-    var deadline = c.deadline || c.submissionDate || c.endDate || '';
-    var publishDate = c.publishDate || c.createdAt || '';
-    var supportLink = c.link || c.url || c.supportLink || c.callLink || '';
-    var categories  = c.categories ? (Array.isArray(c.categories) ? c.categories.join(', ') : c.categories) : '';
+    var callNum     = String(c.call_number || '').trim();
+    var name        = String(c.requestType || c.title || c.subject || '').trim();
+    var ministry    = String(c.officePublisher || c.publisher || '').trim();
+    var status      = String(c.status || '').trim();
+    var budget      = String(c.budget || '').trim();
+    var supportLink = String(c.supportTestLink || '').trim();
+    var categories  = Array.isArray(c.categories) ? c.categories.join(', ') : String(c.category || '').trim();
+    var publishDate = c.publishDate || c.startDate || '';
+    var deadline    = c.expiryDate  || c.endDate   || '';
 
     if (!callNum && !name) return;
 
     // חפש שורה קיימת
     var found = -1;
     for (var r = 1; r < rows.length; r++) {
-      if (String(rows[r][COL.CALL_NUMBER]).trim() === callNum && callNum) { found = r; break; }
-      if (String(rows[r][COL.NAME]).trim() === name && name && !callNum) { found = r; break; }
-    }
-
-    function fmtDate(d) {
-      if (!d) return '';
-      var dt = new Date(d);
-      if (isNaN(dt.getTime())) return String(d);
-      return Utilities.formatDate(dt, 'Asia/Jerusalem', 'yyyy-MM-dd');
+      if (callNum && String(rows[r][COL.CALL_NUMBER]).trim() === callNum) { found = r; break; }
+      if (!callNum && name && String(rows[r][COL.NAME]).trim() === name)  { found = r; break; }
     }
 
     if (found === -1) {
-      // שורה חדשה
       var newRow = new Array(15).fill('');
-      newRow[COL.CALL_NUMBER]   = callNum;
-      newRow[COL.NAME]          = name;
-      newRow[COL.MINISTRY]      = ministry;
-      newRow[COL.STATUS]        = status;
-      newRow[COL.PUBLISH_DATE]  = fmtDate(publishDate);
-      newRow[COL.DEADLINE]      = fmtDate(deadline);
-      newRow[COL.CATEGORIES]    = categories;
-      newRow[COL.SUPPORT_LINK]  = supportLink;
-      newRow[COL.BUDGET]        = budget ? String(budget) : '';
-      newRow[COL.MATCHING]      = matching ? String(matching) : '';
+      newRow[COL.CALL_NUMBER]  = callNum;
+      newRow[COL.NAME]         = name;
+      newRow[COL.MINISTRY]     = ministry;
+      newRow[COL.STATUS]       = status;
+      newRow[COL.PUBLISH_DATE] = fmtDate(publishDate);
+      newRow[COL.DEADLINE]     = fmtDate(deadline);
+      newRow[COL.CATEGORIES]   = categories;
+      newRow[COL.SUPPORT_LINK] = supportLink;
+      newRow[COL.BUDGET]       = budget;
       sheet.appendRow(newRow);
       rows.push(newRow);
+      Logger.log('חדש: ' + callNum + ' | ' + name);
       added++;
     } else {
-      // עדכן שדות חסרים
-      var r = found;
-      if (!rows[r][COL.MINISTRY]   && ministry)              { sheet.getRange(r+1, COL.MINISTRY+1).setValue(ministry);             rows[r][COL.MINISTRY] = ministry; }
-      if (!rows[r][COL.STATUS]     && status)                { sheet.getRange(r+1, COL.STATUS+1).setValue(status);                 rows[r][COL.STATUS] = status; }
-      if (!rows[r][COL.DEADLINE]   && deadline)              { sheet.getRange(r+1, COL.DEADLINE+1).setValue(fmtDate(deadline));    rows[r][COL.DEADLINE] = fmtDate(deadline); }
-      if (!rows[r][COL.SUPPORT_LINK] && supportLink)         { sheet.getRange(r+1, COL.SUPPORT_LINK+1).setValue(supportLink);     rows[r][COL.SUPPORT_LINK] = supportLink; }
-      if (!rows[r][COL.BUDGET]     && budget)                { sheet.getRange(r+1, COL.BUDGET+1).setValue(String(budget));         rows[r][COL.BUDGET] = budget; }
-      if (!rows[r][COL.MATCHING]   && matching)              { sheet.getRange(r+1, COL.MATCHING+1).setValue(String(matching));     rows[r][COL.MATCHING] = matching; }
-      if (!rows[r][COL.CATEGORIES] && categories)            { sheet.getRange(r+1, COL.CATEGORIES+1).setValue(categories);         rows[r][COL.CATEGORIES] = categories; }
+      var ri = found;
+      var changed = false;
+      function upd(col, val) {
+        if (val && !String(rows[ri][col]).trim()) {
+          sheet.getRange(ri+1, col+1).setValue(val);
+          rows[ri][col] = val;
+          changed = true;
+        }
+      }
+      upd(COL.MINISTRY,     ministry);
+      upd(COL.STATUS,       status);
+      upd(COL.PUBLISH_DATE, fmtDate(publishDate));
+      upd(COL.DEADLINE,     fmtDate(deadline));
+      upd(COL.CATEGORIES,   categories);
+      upd(COL.SUPPORT_LINK, supportLink);
+      upd(COL.BUDGET,       budget);
+      if (changed) Logger.log('עודכן: ' + callNum + ' | ' + name);
       updated++;
+    }
+
+    // הורד קבצים ל-Drive
+    var allFiles = (c.criteriaDocuments || []).concat(c.requiredDocumentsFiles || []);
+    if (allFiles.length > 0) {
+      var folderId = '';
+      // מצא folderId בגיליון
+      var sheetRow = found !== -1 ? rows[found] : rows[rows.length - 1];
+      folderId = String(sheetRow[COL.DRIVE_FOLDER] || '').trim();
+      if (!folderId) {
+        var folderName = (callNum || name).replace(/[\/\\:*?"<>|]/g, '-');
+        var folder = getOrCreateFolder(folderName);
+        folderId = folder.getId();
+        var rowIdx = found !== -1 ? found + 1 : sheet.getLastRow();
+        sheet.getRange(rowIdx, COL.DRIVE_FOLDER + 1).setValue(folderId);
+        if (found !== -1) rows[found][COL.DRIVE_FOLDER] = folderId;
+      }
+
+      var folder = DriveApp.getFolderById(folderId);
+      var existingFiles = {};
+      var fi = folder.getFiles();
+      while (fi.hasNext()) { existingFiles[fi.next().getName()] = true; }
+
+      allFiles.forEach(function(f) {
+        if (!f.url || existingFiles[f.name]) return;
+        try {
+          var blob = UrlFetchApp.fetch(f.url, { muteHttpExceptions: true }).getBlob();
+          blob.setName(f.name);
+          folder.createFile(blob);
+          filesDownloaded++;
+          Logger.log('הורד: ' + f.name);
+        } catch(err) {
+          Logger.log('שגיאת הורדה: ' + f.name + ' — ' + err.message);
+        }
+      });
     }
   });
 
-  Logger.log('סיום: ' + added + ' שורות חדשות, ' + updated + ' שורות עודכנו');
+  Logger.log('סיום: ' + added + ' חדשים, ' + updated + ' עודכנו, ' + filesDownloaded + ' קבצים הורדו');
 }
 
 // ───────── DIAGNOSTICS ─────────
