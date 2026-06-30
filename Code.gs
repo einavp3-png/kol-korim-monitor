@@ -816,15 +816,15 @@ function downloadUrlToDrive(folderId, url) {
 }
 
 // מחזיר רשימת קבצים זמינים לקול קורא מה-API של קול מגן
+// אין endpoint לקול בודד — שולפים מהרשימה הכללית לפי ID
 function getKolmagenFileList(kolmagenId) {
   if (!kolmagenId) return [];
-  var token = kolmagenGetToken();
-  var resp = UrlFetchApp.fetch(
-    KOLMAGEN_API_BASE + '/municipality/calls/' + kolmagenId,
-    { method: 'get', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' }, muteHttpExceptions: true }
-  );
-  if (resp.getResponseCode() !== 200) throw new Error('קול מגן החזיר שגיאה ' + resp.getResponseCode());
-  var call = JSON.parse(resp.getContentText());
+  var calls = kolmagenGetCalls_();
+  var call = null;
+  for (var i = 0; i < calls.length; i++) {
+    if (String(calls[i].id || '') === kolmagenId) { call = calls[i]; break; }
+  }
+  if (!call) return [];
   var all = (call.criteriaDocuments || []).concat(call.requiredDocumentsFiles || []);
   return all.map(function(f) {
     var url  = String(f.url || f.downloadUrl || f.link || '').trim();
