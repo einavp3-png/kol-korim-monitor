@@ -1137,7 +1137,14 @@ function testKolmagenApi() {
       KOLMAGEN_API_BASE + '/municipality/calls?page=1&limit=5000&sortBy=publishDate&sortOrder=desc',
       { method: 'get', headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Origin': 'https://app.kolmagen.co.il' }, muteHttpExceptions: true }
     );
-    var raw = JSON.parse(resp.getContentText());
+    Logger.log('HTTP status: ' + resp.getResponseCode());
+    var body = resp.getContentText();
+    Logger.log('Response (500 chars): ' + body.substring(0, 500));
+    if (body.trim().charAt(0) !== '[' && body.trim().charAt(0) !== '{') {
+      Logger.log('❌ התגובה אינה JSON — ה-API מחזיר HTML או שגיאה');
+      return;
+    }
+    var raw = JSON.parse(body);
     var calls = Array.isArray(raw) ? raw : (raw.calls || (raw.data && raw.data.calls) || raw.data || []);
     Logger.log('סה"כ קולות קוראים: ' + calls.length);
 
