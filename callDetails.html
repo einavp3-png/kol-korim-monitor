@@ -472,15 +472,61 @@ function downloadFromUrl() {
   var url = document.getElementById('dlUrl').value.trim();
   if (!url) { setFileMsg('הכנס קישור', 'error'); return; }
   if (!callData || !callData.driveFolder) { setFileMsg('לא נמצאה תיקיית Drive', 'error'); return; }
-  setFileMsg('מוריד...');
+  setFileMsg('בודק קישור...');
   google.script.run
-    .withSuccessHandler(function(fname) {
-      setFileMsg('✓ הורד: ' + fname, 'ok');
-      document.getElementById('dlUrl').value = '';
-      loadFiles(callData.driveFolder);
+    .withSuccessHandler(function(result) {
+      if (result.type === 'file') {
+        setFileMsg('✓ הורד: ' + result.name, 'ok');
+        document.getElementById('dlUrl').value = '';
+        loadFiles(callData.driveFolder);
+      } else if (result.type === 'links') {
+        setFileMsg('');
+        showScrapedLinks(result.files);
+      }
     })
     .withFailureHandler(function(err) { setFileMsg('שגיאה: ' + err.message, 'error'); })
-    .downloadUrlToDrive(callData.driveFolder, url);
+    .downloadUrlOrScrape(callData.driveFolder, url);
+}
+
+function showScrapedLinks(files) {
+  var container = document.getElementById('scrapedLinksContainer');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'scrapedLinksContainer';
+    container.style.cssText = 'margin-top:12px;background:#f8f9fa;border-radius:8px;padding:12px;';
+    document.getElementById('dlUrl').parentNode.appendChild(container);
+  }
+  if (!files || !files.length) {
+    container.innerHTML = '<div style="color:#888;font-size:.9rem">לא נמצאו קבצים בדף זה</div>';
+    return;
+  }
+  var html = '<div style="font-size:.85rem;font-weight:700;margin-bottom:8px;color:#555">נמצאו ' + files.length + ' קבצים בדף — בחרי להוריד:</div>';
+  html += '<ul style="list-style:none">';
+  files.forEach(function(f, i) {
+    var ext = f.name.split('.').pop().toLowerCase();
+    var icon = { pdf:'📄', doc:'📝', docx:'📝', xls:'📊', xlsx:'📊' }[ext] || '📎';
+    html += '<li style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #eee" id="scraped-' + i + '">' +
+      '<span style="flex:1;font-size:.88rem">' + icon + ' ' + escHtml(f.name) + '</span>' +
+      '<button class="btn-save-status" style="font-size:.8rem;padding:5px 10px" onclick="downloadScrapedFile(' + i + ',\'' + escHtml(f.url) + '\',\'' + escHtml(f.name) + '\')">הורד</button>' +
+      '</li>';
+  });
+  html += '</ul>';
+  container.innerHTML = html;
+}
+
+function downloadScrapedFile(idx, url, name) {
+  var li = document.getElementById('scraped-' + idx);
+  if (li) li.querySelector('button').textContent = 'מוריד...';
+  google.script.run
+    .withSuccessHandler(function() {
+      if (li) li.querySelector('button').textContent = '✓';
+      loadFiles(callData.driveFolder);
+    })
+    .withFailureHandler(function(err) {
+      if (li) li.querySelector('button').textContent = 'שגיאה';
+      setFileMsg('שגיאה: ' + err.message, 'error');
+    })
+    .downloadSingleFileToDrive(callData.driveFolder, url, name);
 }
 
 function setFileMsg(msg, type) {

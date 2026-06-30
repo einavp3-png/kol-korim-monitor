@@ -804,15 +804,112 @@ function uploadFileToDrive(folderId, fileName, base64Data, mimeType) {
   return fileName;
 }
 
+// פונקציה חכמה: מזהה אם URL הוא קובץ ישיר או דף אינטרנט
+// אם קובץ — מורידה ישירות. אם דף — מחלצת קישורי קבצים ומחזירה רשימה.
+// מחזיר: { type:'file', name } או { type:'links', files:[{name,url}] }
+function downloadUrlOrScrape(folderId, url) {
+  if (!folderId) throw new Error('לא נמצאה תיקיית Drive לקול הקורא');
+  if (!url || !url.match(/^https?:\/\//i)) throw new Error('קישור לא תקין');
+
+  var resp = UrlFetchApp.fetch(url, {
+    muteHttpExceptions: true,
+    followRedirects: true,
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml,application/pdf,*/*;q=0.9',
+      'Accept-Language': 'he,en;q=0.9'
+    }
+  });
+
+  var code = resp.getResponseCode();
+  if (code !== 200) throw new Error('שגיאת רשת: HTTP ' + code);
+
+  var contentType = '';
+  try { contentType = resp.getHeaders()['Content-Type'] || resp.getHeaders()['content-type'] || ''; } catch(e) {}
+
+  var isHtml = contentType.toLowerCase().indexOf('text/html') !== -1;
+  // אם Content-Type חסר — בדוק לפי סיומת URL
+  if (!contentType) {
+    var ext = url.split('?')[0].split('.').pop().toLowerCase();
+    isHtml = ['html','htm','php','asp','aspx',''].indexOf(ext) !== -1;
+  }
+
+  if (!isHtml) {
+    // קובץ ישיר — הורד לDrive
+    var folder = DriveApp.getFolderById(folderId);
+    var blob = resp.getBlob();
+    var fname = decodeURIComponent(url.split('/').pop().split('?')[0]) || 'downloaded_file';
+    // הוסף סיומת אם חסרה
+    if (fname.indexOf('.') === -1) {
+      var ct = contentType.split(';')[0].trim();
+      var extMap = { 'application/pdf':'pdf', 'application/msword':'doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'docx',
+        'application/vnd.ms-excel':'xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'xlsx' };
+      if (extMap[ct]) fname += '.' + extMap[ct];
+    }
+    var existing = folder.getFilesByName(fname);
+    if (existing.hasNext()) throw new Error('הקובץ "' + fname + '" כבר קיים בתיקייה');
+    blob.setName(fname);
+    folder.createFile(blob);
+    return { type: 'file', name: fname };
+  }
+
+  // דף HTML — חלץ קישורי קבצים
+  var html = resp.getContentText();
+  var baseOrigin = url.match(/^(https?:\/\/[^\/]+)/);
+  baseOrigin = baseOrigin ? baseOrigin[1] : '';
+  var links = extractFileLinksFromHtml_(html, baseOrigin);
+
+  if (links.length === 0) throw new Error('לא נמצאו קבצים להורדה בדף זה. נסי להעתיק קישור ישיר לקובץ PDF.');
+  return { type: 'links', files: links };
+}
+
+function extractFileLinksFromHtml_(html, baseOrigin) {
+  var seen = {}, links = [];
+  var FILE_EXT = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx)(\?[^"']*)?$/i;
+
+  function addLink(href) {
+    if (!href || seen[href]) return;
+    // הפוך ל-URL מלא
+    if (href.charAt(0) === '/') href = baseOrigin + href;
+    if (!href.match(/^https?:\/\//i)) return;
+    if (!FILE_EXT.test(href.split('?')[0])) return;
+    seen[href] = true;
+    var name = decodeURIComponent(href.split('/').pop().split('?')[0]) || 'קובץ';
+    links.push({ name: name, url: href });
+  }
+
+  // 1. קישורי href רגילים
+  var hrefPat = /href=["']([^"']+)["']/gi, m;
+  while ((m = hrefPat.exec(html)) !== null) addLink(m[1]);
+
+  // 2. __NEXT_DATA__ — Next.js (gov.il משתמש בזה)
+  var nextData = html.match(/<script[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (nextData) {
+    try {
+      var dataStr = nextData[1];
+      var urlPat = /https?:\\?\/\\?\/[^"\\]+\.(?:pdf|doc|docx|xls|xlsx)/gi, um;
+      while ((um = urlPat.exec(dataStr)) !== null) {
+        addLink(um[0].replace(/\\\/\\\//g,'//').replace(/\\\//g,'/'));
+      }
+    } catch(e) {}
+  }
+
+  // 3. JSON מוטמע כללי — כולל window.__data__ וכד'
+  var jsonUrls = html.match(/["'](https?:\/\/[^"']+\.(?:pdf|doc|docx|xls|xlsx)[^"']*)["']/gi);
+  if (jsonUrls) {
+    jsonUrls.forEach(function(u) { addLink(u.replace(/^["']|["']$/g,'')); });
+  }
+
+  return links;
+}
+
+// הורדה ישירה של URL קובץ (לשימוש פנימי)
 function downloadUrlToDrive(folderId, url) {
-  var folder = DriveApp.getFolderById(folderId);
-  var resp   = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
-  if (resp.getResponseCode() !== 200) throw new Error('HTTP ' + resp.getResponseCode());
-  var blob  = resp.getBlob();
-  var fname = decodeURIComponent(url.split('/').pop().split('?')[0] || 'downloaded_file');
-  blob.setName(fname);
-  folder.createFile(blob);
-  return fname;
+  var result = downloadUrlOrScrape(folderId, url);
+  if (result.type === 'file') return result.name;
+  throw new Error('הקישור מוביל לדף אינטרנט — השתמשי בפונקציית הגילוי');
 }
 
 // מחזיר רשימת קבצים זמינים לקול קורא מה-API של קול מגן
