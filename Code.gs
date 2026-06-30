@@ -1089,7 +1089,7 @@ function diagnoseDriveFolders() {
 var KOLMAGEN_API_KEY   = 'AIzaSyBspJsUucv-8ZYj7WaI2oaIHkdI7ZNzWQc';
 var KOLMAGEN_EMAIL     = 'einav@kshomron.co.il';
 var KOLMAGEN_PASSWORD  = 'EINAVIS56';
-var KOLMAGEN_API_BASE  = 'https://us-central1-kol-magen.cloudfunctions.net/api';
+var KOLMAGEN_API_BASE  = 'https://europe-west1-kol-magen.cloudfunctions.net/api';
 
 function kolmagenGetToken() {
   var resp = UrlFetchApp.fetch(
