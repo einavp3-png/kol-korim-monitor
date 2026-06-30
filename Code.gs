@@ -1236,6 +1236,11 @@ function syncFromKolmagen() {
     var deadline    = c.expiryDate  || c.endDate   || '';
     var kolmagenId  = String(c.id || '').trim();
 
+    // המר סטטוס קול מגן לסטטוס פנימי
+    var statusMap = { 'פורסם': 'חדש', 'פעיל': 'חדש', 'active': 'חדש', 'published': 'חדש',
+                      'הוגש': 'הוגש', 'submitted': 'הוגש', 'נדחה': 'נדחה', 'closed': 'נדחה', 'סגור': 'נדחה' };
+    status = statusMap[status] || 'חדש';
+
     // חלץ תקציב והשתתפות עצמית מה-description
     var description = String(c.description || '').trim();
     var financials = extractFinancialData(description);
