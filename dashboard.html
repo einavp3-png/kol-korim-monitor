@@ -10,12 +10,12 @@ body { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f4f8; color: #
 header { background: #1a73e8; color: #fff; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; }
 header h1 { font-size: 1.4rem; }
 .sub { font-size: .8rem; opacity: .8; }
-.container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+.container { max-width: 1300px; margin: 0 auto; padding: 20px; }
 
 /* stat cards */
 .stats { display: flex; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
 .stat-card {
-  flex: 1; min-width: 140px; border-radius: 10px;
+  flex: 1; min-width: 130px; border-radius: 10px;
   padding: 18px 20px; text-align: center; cursor: pointer; color: #fff;
   box-shadow: 0 2px 8px rgba(0,0,0,.15); transition: transform .15s, box-shadow .15s;
   background: #1a73e8;
@@ -24,6 +24,7 @@ header h1 { font-size: 1.4rem; }
 .stat-card.urgent    { background: #d93025; }
 .stat-card.submitted { background: #34a853; }
 .stat-card.active    { background: #f9ab00; }
+.stat-card.new       { background: #8e24aa; }
 .stat-card.active-filter { outline: 3px solid #fff; outline-offset: -3px; }
 .stat-num   { font-size: 2.2rem; font-weight: 700; color: #fff; }
 .stat-label { font-size: .8rem; color: rgba(255,255,255,.88); margin-top: 4px; }
@@ -37,7 +38,7 @@ header h1 { font-size: 1.4rem; }
   font-size: .9rem; font-family: inherit; direction: rtl;
 }
 .filters input { flex: 1; min-width: 180px; }
-.filters select { min-width: 140px; }
+.filters select { min-width: 130px; }
 .btn-clear { background: none; border: 1px solid #ccc; border-radius: 6px;
   padding: 7px 14px; cursor: pointer; font-size: .85rem; color: #555; }
 .btn-clear:hover { background: #f5f5f5; }
@@ -48,6 +49,11 @@ table { width: 100%; border-collapse: collapse; font-size: .88rem; table-layout:
 th { background: #f8f9fa; padding: 11px 14px; text-align: right; font-weight: 600;
   border-bottom: 2px solid #e0e0e0; white-space: nowrap; position: sticky; top: 0; z-index: 1;
   overflow: hidden; text-overflow: ellipsis; }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { background: #eef2ff; }
+th .sort-arrow { font-size: .7rem; margin-right: 4px; opacity: .5; }
+th.sort-asc .sort-arrow::after  { content: ' ▲'; opacity: 1; }
+th.sort-desc .sort-arrow::after { content: ' ▼'; opacity: 1; }
 td { padding: 10px 14px; border-bottom: 1px solid #f0f0f0; vertical-align: middle;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.wrap { white-space: normal; }
@@ -73,6 +79,26 @@ tr:last-child td { border-bottom: none; }
 
 .no-results { text-align: center; padding: 40px; color: #888; font-size: 1rem; }
 .count-label { font-size: .85rem; color: #666; margin-bottom: 8px; }
+
+/* responsible autocomplete */
+.resp-cell { position: relative; }
+.resp-input {
+  width: 100%; border: 1px solid transparent; border-radius: 4px;
+  padding: 3px 6px; font-size: .84rem; font-family: inherit;
+  background: transparent; cursor: pointer; direction: rtl;
+  text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+}
+.resp-input:focus { border-color: #1a73e8; background: #fff; outline: none; cursor: text; }
+.resp-input::placeholder { color: #bbb; }
+.autocomplete-list {
+  position: absolute; top: 100%; right: 0; left: 0; z-index: 100;
+  background: #fff; border: 1px solid #ddd; border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0,0,0,.15); max-height: 180px; overflow-y: auto;
+  display: none;
+}
+.autocomplete-list.open { display: block; }
+.ac-item { padding: 7px 12px; cursor: pointer; font-size: .85rem; }
+.ac-item:hover, .ac-item.selected { background: #e8f0fe; }
 </style>
 </head>
 <body>
@@ -100,6 +126,10 @@ tr:last-child td { border-bottom: none; }
       <div class="stat-num" id="cnt-active">0</div>
       <div class="stat-label">בטיפול פעיל</div>
     </div>
+    <div class="stat-card new" onclick="filterByCard('new')" id="card-new">
+      <div class="stat-num" id="cnt-new">0</div>
+      <div class="stat-label">התווספו לאחרונה (14 יום)</div>
+    </div>
     <div class="stat-card" onclick="filterByCard('all')" id="card-all">
       <div class="stat-num" id="cnt-all">0</div>
       <div class="stat-label">סה"כ קולות קוראים</div>
@@ -116,6 +146,17 @@ tr:last-child td { border-bottom: none; }
       <option value="הוגש">הוגש</option>
       <option value="נדחה">נדחה</option>
     </select>
+    <select id="ministryFilter" onchange="applyFilters()">
+      <option value="">כל המשרדים</option>
+    </select>
+    <select id="responsibleFilter" onchange="applyFilters()">
+      <option value="">כל האחראים</option>
+    </select>
+    <select id="matchingFilter" onchange="applyFilters()">
+      <option value="">השתתפות עצמית — הכל</option>
+      <option value="yes">יש השתתפות עצמית</option>
+      <option value="no">אין השתתפות עצמית</option>
+    </select>
     <button class="btn-clear" onclick="clearFilters()">נקה סינון</button>
   </div>
 
@@ -125,24 +166,26 @@ tr:last-child td { border-bottom: none; }
   <div class="table-wrap">
     <table>
       <colgroup>
+        <col style="width:95px">
+        <col>
+        <col style="width:130px">
+        <col style="width:75px">
+        <col style="width:135px">
         <col style="width:100px">
-        <col><!-- שם — גמיש, לוקח את כל השאר -->
-        <col style="width:140px">
-        <col style="width:75px">
-        <col style="width:140px">
-        <col style="width:110px">
-        <col style="width:75px">
-        <col style="width:70px">
+        <col style="width:60px">
+        <col style="width:130px">
+        <col style="width:65px">
       </colgroup>
       <thead>
         <tr>
           <th>מס' קול קורא</th>
           <th>שם הקול הקורא</th>
-          <th>משרד</th>
-          <th>סטטוס</th>
-          <th>הגשה עד</th>
+          <th class="sortable" onclick="toggleSort('ministry')">משרד<span class="sort-arrow" id="sort-ministry"></span></th>
+          <th class="sortable" onclick="toggleSort('status')">סטטוס<span class="sort-arrow" id="sort-status"></span></th>
+          <th class="sortable" onclick="toggleSort('deadline')">הגשה עד<span class="sort-arrow" id="sort-deadline"></span></th>
           <th>תקציב</th>
           <th>קישור</th>
+          <th class="sortable" onclick="toggleSort('responsible')">אחראי<span class="sort-arrow" id="sort-responsible"></span></th>
           <th>פרטים</th>
         </tr>
       </thead>
@@ -152,9 +195,44 @@ tr:last-child td { border-bottom: none; }
 </div>
 
 <script>
-var APP_URL  = '<?!= url ?>';
-var allCalls = <?!= data ?>.calls || [];
-var activeCard = 'active';
+var APP_URL      = '<?!= url ?>';
+var allCalls     = <?!= data ?>.calls || [];
+var activeCard   = 'active';
+var sortCol      = 'deadline';
+var sortDir      = 1; // 1=asc, -1=desc
+var responsibleList = [];
+
+// ── load responsible list from server ──
+google.script.run
+  .withSuccessHandler(function(list) {
+    responsibleList = list || [];
+    buildResponsibleFilter();
+  })
+  .withFailureHandler(function() {})
+  .getResponsibleList();
+
+function buildResponsibleFilter() {
+  var sel = document.getElementById('responsibleFilter');
+  var seen = {};
+  allCalls.forEach(function(c) { if (c.responsible) seen[c.responsible] = true; });
+  responsibleList.forEach(function(n) { seen[n] = true; });
+  Object.keys(seen).sort().forEach(function(n) {
+    var opt = document.createElement('option');
+    opt.value = n; opt.textContent = n;
+    sel.appendChild(opt);
+  });
+}
+
+function buildMinistryFilter() {
+  var sel = document.getElementById('ministryFilter');
+  var seen = {};
+  allCalls.forEach(function(c) { if (c.ministry) seen[c.ministry] = true; });
+  Object.keys(seen).sort().forEach(function(n) {
+    var opt = document.createElement('option');
+    opt.value = n; opt.textContent = n;
+    sel.appendChild(opt);
+  });
+}
 
 function parseDate(str) {
   if (!str) return null;
@@ -172,14 +250,22 @@ function daysLeft(dateStr) {
   return Math.ceil((d - today) / 86400000);
 }
 
+function daysSince(dateStr) {
+  var d = parseDate(dateStr);
+  if (!d) return null;
+  var today = new Date(); today.setHours(0,0,0,0);
+  return Math.floor((today - d) / 86400000);
+}
+
 function badgeClass(status) {
   var map = { 'חדש':'badge-חדש', 'בבדיקה':'badge-בבדיקה', 'הוגש':'badge-הוגש', 'נדחה':'badge-נדחה' };
   return map[status] || 'badge-default';
 }
 
 function updateStats() {
+  var today = new Date(); today.setHours(0,0,0,0);
   var cntAll = allCalls.length;
-  var cntActive = 0, cntSubmitted = 0, cntUrgent = 0;
+  var cntActive = 0, cntSubmitted = 0, cntUrgent = 0, cntNew = 0;
   allCalls.forEach(function(c) {
     var s  = c.status || 'חדש';
     var dl = daysLeft(c.deadline);
@@ -187,34 +273,72 @@ function updateStats() {
     if ((s === 'חדש' || s === 'בבדיקה') && open) cntActive++;
     if (s === 'הוגש') cntSubmitted++;
     if ((s === 'חדש' || s === 'בבדיקה') && open && dl !== null && dl <= 14) cntUrgent++;
+    var ds = daysSince(c.publishDate);
+    if (ds !== null && ds <= 14) cntNew++;
   });
   document.getElementById('cnt-all').textContent       = cntAll;
   document.getElementById('cnt-active').textContent    = cntActive;
   document.getElementById('cnt-submitted').textContent = cntSubmitted;
   document.getElementById('cnt-urgent').textContent    = cntUrgent;
+  document.getElementById('cnt-new').textContent       = cntNew;
 }
 
 function filterByCard(card) {
   activeCard = card;
-  ['all','active','submitted','urgent'].forEach(function(id) {
+  ['all','active','submitted','urgent','new'].forEach(function(id) {
     document.getElementById('card-' + id).classList.toggle('active-filter', id === card);
   });
+  if (card === 'new') { sortCol = 'publishDate'; sortDir = -1; }
+  else if (card === 'active' || card === 'urgent') { sortCol = 'deadline'; sortDir = 1; }
   applyFilters();
 }
 
-function sortByDeadline(calls) {
+// ── sort ──
+function toggleSort(col) {
+  if (sortCol === col) { sortDir = -sortDir; }
+  else { sortCol = col; sortDir = 1; }
+  applyFilters();
+}
+
+function updateSortArrows() {
+  ['ministry','status','deadline','responsible'].forEach(function(col) {
+    var el = document.getElementById('sort-' + col);
+    if (!el) return;
+    var th = el.parentElement;
+    th.classList.remove('sort-asc','sort-desc');
+    if (sortCol === col) th.classList.add(sortDir === 1 ? 'sort-asc' : 'sort-desc');
+  });
+}
+
+function sortCalls(calls) {
   return calls.slice().sort(function(a, b) {
-    var da = parseDate(a.deadline), db = parseDate(b.deadline);
-    if (!da && !db) return 0;
-    if (!da) return 1;
-    if (!db) return -1;
-    return da - db;
+    var va, vb;
+    if (sortCol === 'deadline') {
+      var da = parseDate(a.deadline), db = parseDate(b.deadline);
+      if (!da && !db) return 0;
+      if (!da) return 1;
+      if (!db) return -1;
+      return sortDir * (da - db);
+    }
+    if (sortCol === 'publishDate') {
+      var pa = parseDate(a.publishDate), pb = parseDate(b.publishDate);
+      if (!pa && !pb) return 0;
+      if (!pa) return 1;
+      if (!pb) return -1;
+      return sortDir * (pa - pb);
+    }
+    va = String(a[sortCol] || '').toLowerCase();
+    vb = String(b[sortCol] || '').toLowerCase();
+    return sortDir * va.localeCompare(vb, 'he');
   });
 }
 
 function applyFilters() {
-  var search = (document.getElementById('searchInput').value || '').trim().toLowerCase();
-  var status = document.getElementById('statusFilter').value;
+  var search      = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+  var status      = document.getElementById('statusFilter').value;
+  var ministry    = document.getElementById('ministryFilter').value;
+  var responsible = document.getElementById('responsibleFilter').value;
+  var matching    = document.getElementById('matchingFilter').value;
 
   var filtered = allCalls.filter(function(c) {
     var s  = c.status || 'חדש';
@@ -225,24 +349,33 @@ function applyFilters() {
     if (activeCard === 'submitted' && s !== 'הוגש') return false;
     if (activeCard === 'urgent'    && !((s === 'חדש' || s === 'בבדיקה') && open && dl !== null && dl <= 14)) return false;
     if (activeCard === 'all'       && !open && s !== 'הוגש') return false;
+    if (activeCard === 'new') {
+      var ds = daysSince(c.publishDate);
+      if (ds === null || ds > 14) return false;
+    }
 
-    if (status && s !== status) return false;
+    if (status      && s !== status)             return false;
+    if (ministry    && c.ministry !== ministry)  return false;
+    if (responsible && c.responsible !== responsible) return false;
+    if (matching === 'yes' && !c.matching)       return false;
+    if (matching === 'no'  && c.matching)        return false;
 
     if (search) {
-      var haystack = [c.callNumber, c.name, c.ministry, c.categories].join(' ').toLowerCase();
+      var haystack = [c.callNumber, c.name, c.ministry, c.categories, c.responsible].join(' ').toLowerCase();
       if (haystack.indexOf(search) === -1) return false;
     }
     return true;
   });
 
-  renderTable(sortByDeadline(filtered));
+  updateSortArrows();
+  renderTable(sortCalls(filtered));
   document.getElementById('countLabel').textContent = 'מציג ' + filtered.length + ' מתוך ' + allCalls.length;
 }
 
 function renderTable(calls) {
   var tbody = document.getElementById('tableBody');
   if (!calls.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="no-results">לא נמצאו קולות קוראים</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="no-results">לא נמצאו קולות קוראים</td></tr>';
     return;
   }
 
@@ -275,19 +408,128 @@ function renderTable(calls) {
       budget = bn ? Number(bn).toLocaleString('he-IL') + ' ₪' : c.budget;
     }
 
+    var cn = escAttr(c.callNumber);
+    var respVal = escAttr(c.responsible || '');
+
     return '<tr>' +
       '<td>' + (c.callNumber || '—') + '</td>' +
-      '<td class="wrap" title="' + (c.name || '').replace(/"/g,'&quot;') + '">' + (c.name || '—') + '</td>' +
+      '<td class="wrap" title="' + escAttr(c.name) + '">' + (c.name || '—') + '</td>' +
       '<td>' + (c.ministry || '—') + '</td>' +
       '<td><span class="badge ' + badgeClass(s) + '">' + s + '</span></td>' +
       '<td class="' + dlClass + '">' + deadlineDisplay + '</td>' +
       '<td>' + budget + '</td>' +
       '<td>' + linkBtn + '</td>' +
-      '<td><button class="btn-details" onclick="openDetails(\'' + escHtml(c.callNumber) + '\')">פרטים</button></td>' +
+      '<td class="resp-cell"><input class="resp-input" type="text" value="' + respVal + '" placeholder="ללא אחראי" ' +
+        'data-cn="' + cn + '" ' +
+        'onfocus="openAC(this)" oninput="filterAC(this)" onblur="blurAC(this)" onkeydown="keyAC(event,this)">' +
+        '<div class="autocomplete-list" id="ac-' + cn + '"></div></td>' +
+      '<td><button class="btn-details" onclick="openDetails(\'' + escJs(c.callNumber) + '\')">פרטים</button></td>' +
       '</tr>';
   });
 
   tbody.innerHTML = rows.join('');
+}
+
+// ── autocomplete responsible ──
+function openAC(input) {
+  var cn = input.getAttribute('data-cn');
+  var list = document.getElementById('ac-' + cn);
+  if (!list) return;
+  filterAC(input);
+  list.classList.add('open');
+}
+
+function filterAC(input) {
+  var cn   = input.getAttribute('data-cn');
+  var list = document.getElementById('ac-' + cn);
+  if (!list) return;
+  var q = input.value.trim().toLowerCase();
+  var candidates = responsibleList.filter(function(n) {
+    return !q || n.toLowerCase().indexOf(q) !== -1;
+  });
+  if (!candidates.length && q) candidates = [q + ' (חדש)'];
+  list.innerHTML = candidates.map(function(n, i) {
+    return '<div class="ac-item" data-name="' + escAttr(n) + '" onmousedown="pickAC(event,\'' + escJs(cn) + '\',this)">' + n + '</div>';
+  }).join('');
+  list.classList.add('open');
+}
+
+function blurAC(input) {
+  var cn = input.getAttribute('data-cn');
+  var list = document.getElementById('ac-' + cn);
+  setTimeout(function() {
+    if (list) list.classList.remove('open');
+    saveResponsibleForCall(input);
+  }, 200);
+}
+
+function keyAC(e, input) {
+  var cn   = input.getAttribute('data-cn');
+  var list = document.getElementById('ac-' + cn);
+  if (!list) return;
+  var items = list.querySelectorAll('.ac-item');
+  var sel   = list.querySelector('.ac-item.selected');
+  var idx   = sel ? Array.prototype.indexOf.call(items, sel) : -1;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (idx < items.length - 1) {
+      if (sel) sel.classList.remove('selected');
+      items[idx + 1].classList.add('selected');
+    }
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (idx > 0) {
+      if (sel) sel.classList.remove('selected');
+      items[idx - 1].classList.add('selected');
+    }
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (sel) {
+      var name = sel.getAttribute('data-name').replace(/ \(חדש\)$/, '');
+      input.value = name;
+      list.classList.remove('open');
+      saveResponsibleForCall(input);
+    } else {
+      list.classList.remove('open');
+      saveResponsibleForCall(input);
+    }
+  } else if (e.key === 'Escape') {
+    list.classList.remove('open');
+  }
+}
+
+function pickAC(e, cn, item) {
+  e.preventDefault();
+  var input = document.querySelector('input[data-cn="' + cn + '"]');
+  var name  = item.getAttribute('data-name').replace(/ \(חדש\)$/, '');
+  if (input) {
+    input.value = name;
+    var list = document.getElementById('ac-' + cn);
+    if (list) list.classList.remove('open');
+    saveResponsibleForCall(input);
+  }
+}
+
+function saveResponsibleForCall(input) {
+  var cn   = input.getAttribute('data-cn');
+  var name = input.value.trim();
+  // update in-memory
+  for (var i = 0; i < allCalls.length; i++) {
+    if (allCalls[i].callNumber === cn) { allCalls[i].responsible = name; break; }
+  }
+  // add to local list if new
+  if (name && responsibleList.indexOf(name) === -1) {
+    responsibleList.push(name);
+    // add to filter dropdown
+    var sel = document.getElementById('responsibleFilter');
+    var exists = false;
+    for (var j = 0; j < sel.options.length; j++) { if (sel.options[j].value === name) { exists = true; break; } }
+    if (!exists) { var opt = document.createElement('option'); opt.value = name; opt.textContent = name; sel.appendChild(opt); }
+  }
+  google.script.run
+    .withSuccessHandler(function() {})
+    .withFailureHandler(function(err) { alert('שגיאה בשמירת אחראי: ' + err.message); })
+    .saveResponsible(cn, name);
 }
 
 function openDetails(callNumber) {
@@ -297,13 +539,21 @@ function openDetails(callNumber) {
 function clearFilters() {
   document.getElementById('searchInput').value = '';
   document.getElementById('statusFilter').value = '';
+  document.getElementById('ministryFilter').value = '';
+  document.getElementById('responsibleFilter').value = '';
+  document.getElementById('matchingFilter').value = '';
   filterByCard('active');
 }
 
-function escHtml(s) {
-  return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+function escAttr(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
+function escJs(s) {
+  return String(s || '').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+}
+
+buildMinistryFilter();
 updateStats();
 filterByCard('active');
 </script>

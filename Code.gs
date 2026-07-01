@@ -22,14 +22,15 @@ const COL = {
   MATCHING:      12,
   REGION:        13,
   QUESTIONS_DATE:14,
-  DESCRIPTION:   15
+  DESCRIPTION:   15,
+  RESPONSIBLE:   16
 };
 
 const HEADERS = [
   "מס' קול קורא", 'שם הקול קורא', 'משרד מפרסם', 'סטטוס',
   'תאריך פרסום', 'הגשה עד', 'קטגוריות',
   'קישור למבחן תמיכה', 'תיקיית Drive', 'מזהי מיילים', 'הערות',
-  'תקציב (ש"ח)', 'השתתפות עצמית', 'אזור', 'מועד שאלות', 'תיאור (קול מגן)'
+  'תקציב (ש"ח)', 'השתתפות עצמית', 'אזור', 'מועד שאלות', 'תיאור (קול מגן)', 'אחראי'
 ];
 
 const ISRAELI_MINISTRIES = [
@@ -126,7 +127,8 @@ function getSheetData() {
       matching:      String(r[COL.MATCHING]       || '').trim(),
       region:        String(r[COL.REGION]         || '').trim(),
       questionsDate: formatCellDate(r[COL.QUESTIONS_DATE]),
-      description:   String(r[COL.DESCRIPTION]    || '').trim()
+      description:   String(r[COL.DESCRIPTION]    || '').trim(),
+      responsible:   String(r[COL.RESPONSIBLE]    || '').trim()
     });
   }
   return { calls: calls };
@@ -174,6 +176,42 @@ function formatCellDate(val) {
     return p[2] + '/' + p[1] + '/' + p[0];
   }
   return s;
+}
+
+function getResponsibleList() {
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('הגדרות');
+  if (!sheet) return [];
+  var vals = sheet.getRange('A2:A' + sheet.getLastRow()).getValues();
+  return vals.map(function(r){ return String(r[0]).trim(); }).filter(Boolean);
+}
+
+function saveResponsible(callNumber, name) {
+  name = String(name || '').trim();
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('קולות קוראים');
+  var data  = sheet.getDataRange().getValues();
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][COL.CALL_NUMBER]).trim() === String(callNumber).trim()) {
+      sheet.getRange(i + 1, COL.RESPONSIBLE + 1).setValue(name);
+      if (name) addToResponsibleList_(name);
+      return true;
+    }
+  }
+  return false;
+}
+
+function addToResponsibleList_(name) {
+  name = String(name || '').trim();
+  if (!name) return;
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('הגדרות');
+  if (!sheet) { initSettingsSheet_(); sheet = ss.getSheetByName('הגדרות'); }
+  var existing = sheet.getRange('A2:A' + Math.max(sheet.getLastRow(), 2)).getValues()
+    .map(function(r){ return String(r[0]).trim().toLowerCase(); });
+  if (existing.indexOf(name.toLowerCase()) === -1) {
+    sheet.appendRow([name]);
+  }
 }
 
 function updateCallStatus(callNumber, status) {
@@ -971,7 +1009,28 @@ function initSheets() {
   sheet.getRange(2, COL.NAME + 1, 2000, 1).setNumberFormat('@');
   sheet.setColumnWidth(COL.NAME + 1, 280);
   sheet.setColumnWidth(COL.CATEGORIES + 1, 200);
+  initSettingsSheet_();
   Logger.log('גיליון אותחל בהצלחה');
+}
+
+function initSettingsSheet_() {
+  var RESPONSIBLE_LIST = [
+    'עינת שמש','אבינועם אלמגור','יוני יצחקי','כפיר בן שמחון',
+    'מעיין מנשה','ישעיהו בן פינחס','סמדר הרשקוביץ','יגאל רוזנבלט',
+    'תמיר לוי','רני שאול',"ואדים סנקביץ'",'איציק תורג\'מן',
+    'ידידיה תם','שגיא הדרי','עידו מאושר','אוריה אילו'
+  ];
+  var ss    = SpreadsheetApp.openById(SHEET_ID);
+  var sheet = ss.getSheetByName('הגדרות');
+  if (!sheet) sheet = ss.insertSheet('הגדרות');
+  sheet.clearContents();
+  sheet.setRightToLeft(true);
+  sheet.getRange('A1').setValue('אחראים').setFontWeight('bold').setBackground('#1a73e8').setFontColor('#fff');
+  RESPONSIBLE_LIST.forEach(function(name, i) {
+    sheet.getRange(i + 2, 1).setValue(name);
+  });
+  sheet.setColumnWidth(1, 200);
+  Logger.log('לשונית הגדרות אותחלה');
 }
 
 function setupTrigger() {
