@@ -2,8 +2,7 @@ name: Kol Korim Monitor
 
 on:
   schedule:
-    - cron: '*/15 * * * *'   # סריקה כל 15 דקות
-    - cron: '0 6 * * *'      # דוח יומי ב-09:00 שעון ישראל (06:00 UTC)
+    - cron: '0 6 * * *'   # כל יום ב-09:00 שעון ישראל (06:00 UTC)
   workflow_dispatch:
     inputs:
       send_report:
@@ -27,23 +26,12 @@ jobs:
       - name: Install dependencies
         run: pip install requests
 
-      - name: Run monitor (scan + daily report at 06:00 UTC)
+      - name: Run monitor with daily report
         env:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           TENANT_ID: ${{ secrets.TENANT_ID }}
-        run: |
-          HOUR=$(date -u +%H)
-          MINUTE=$(date -u +%M)
-          MANUAL_REPORT="${{ github.event.inputs.send_report }}"
-          # שלח דוח יומי ב-06:00 UTC (09:00 ישראל) או כשמפעילים ידנית עם send_report=yes
-          if [ "$HOUR" = "06" ] && [ "$MINUTE" -lt "16" ] || [ "$MANUAL_REPORT" = "yes" ]; then
-            echo "מפעיל סריקה + דוח יומי..."
-            python monitor.py --daily-report
-          else
-            echo "מפעיל סריקה רגילה..."
-            python monitor.py --once
-          fi
+        run: python monitor.py --daily-report
 
       - name: Save data to repository
         run: |
