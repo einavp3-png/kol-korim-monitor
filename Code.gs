@@ -876,13 +876,18 @@ function downloadUrlOrScrape(folderId, url) {
     muteHttpExceptions: true,
     followRedirects: true,
     headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
-      'Accept': 'text/html,application/xhtml+xml,application/pdf,*/*;q=0.9',
-      'Accept-Language': 'he,en;q=0.9'
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,application/pdf,*/*;q=0.8',
+      'Accept-Language': 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7',
+      'Accept-Encoding': 'gzip, deflate, br',
+      'Cache-Control': 'no-cache',
+      'Pragma': 'no-cache'
     }
   });
 
   var code = resp.getResponseCode();
+  if (code === 403) throw new Error('האתר חוסם הורדה אוטומטית (HTTP 403). נסי להוריד את הקובץ ידנית מהדפדפן ולהעלות אותו דרך "העלה מהמחשב".');
+  if (code === 404) throw new Error('הקישור לא נמצא (HTTP 404). בדקי שהקישור נכון.');
   if (code !== 200) throw new Error('שגיאת רשת: HTTP ' + code);
 
   var contentType = '';
@@ -984,12 +989,18 @@ function getKolmagenFileList(kolmagenId) {
   }
   if (!call) return [];
   var all = (call.criteriaDocuments || []).concat(call.requiredDocumentsFiles || []);
+  var DOC_EXT = /\.(pdf|doc|docx|xls|xlsx|ppt|pptx)(\?.*)?$/i;
+  var FIREBASE = /firebasestorage\.googleapis\.com/i;
   return all.map(function(f) {
     var url  = String(f.url || f.downloadUrl || f.link || '').trim();
     var name = String(f.name || f.fileName || f.title || '').trim();
     if (!name && url) name = decodeURIComponent(url.split('/').pop().split('?')[0]) || 'קובץ';
     return { name: name, url: url };
-  }).filter(function(f) { return f.url; });
+  }).filter(function(f) {
+    if (!f.url) return false;
+    // כלול רק קבצי מסמכים אמיתיים (Firebase Storage או סיומת מסמך)
+    return FIREBASE.test(f.url) || DOC_EXT.test(f.url.split('?')[0]);
+  });
 }
 
 // מוריד קובץ בודד ל-Drive לפי URL ושם (עם בדיקת כפילות)
