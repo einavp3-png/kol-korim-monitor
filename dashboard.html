@@ -270,7 +270,7 @@ function updateStats() {
     var s  = c.status || 'חדש';
     var dl = daysLeft(c.deadline);
     var open = dl === null || dl >= 0;
-    if ((s === 'חדש' || s === 'בבדיקה') && open) cntActive++;
+    if (s === 'חדש' || s === 'בבדיקה') cntActive++;
     if (s === 'הוגש') cntSubmitted++;
     if ((s === 'חדש' || s === 'בבדיקה') && open && dl !== null && dl <= 14) cntUrgent++;
     var ds = daysSince(c.publishDate);
@@ -345,10 +345,9 @@ function applyFilters() {
     var dl = daysLeft(c.deadline);
     var open = dl === null || dl >= 0;
 
-    if (activeCard === 'active'    && !((s === 'חדש' || s === 'בבדיקה') && open)) return false;
+    if (activeCard === 'active'    && s !== 'חדש' && s !== 'בבדיקה') return false;
     if (activeCard === 'submitted' && s !== 'הוגש') return false;
     if (activeCard === 'urgent'    && !((s === 'חדש' || s === 'בבדיקה') && open && dl !== null && dl <= 14)) return false;
-    if (activeCard === 'all'       && !open && s !== 'הוגש') return false;
     if (activeCard === 'new') {
       var ds = daysSince(c.publishDate);
       if (ds === null || ds > 14) return false;
