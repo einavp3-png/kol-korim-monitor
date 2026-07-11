@@ -5,19 +5,21 @@ from pathlib import Path
 # הגדרות
 # ============================================================
 DATA_FILE = Path(__file__).parent / 'data' / 'kol_korim.json'
-LOG_FILE = Path(__file__).parent / 'data' / 'monitor.log'
 SENDER_EMAIL = 'info@kolmagen.co.il'
 SCAN_INTERVAL_MINUTES = 15
 CHECK_DAYS_BACK = 30
+
+REPORT_FROM    = 'einav@kshomron.co.il'
+REPORT_TO      = ['einav@kshomron.co.il', 'ido@kshomron.co.il']
 
 # ============================================================
 # טעינת פרטי חיבור — מ-Environment Variables (GitHub Secrets)
 # ============================================================
 def load_env():
     env = {
-        'CLIENT_ID': os.environ.get('CLIENT_ID', ''),
+        'CLIENT_ID':     os.environ.get('CLIENT_ID', ''),
         'CLIENT_SECRET': os.environ.get('CLIENT_SECRET', ''),
-        'TENANT_ID': os.environ.get('TENANT_ID', ''),
+        'TENANT_ID':     os.environ.get('TENANT_ID', ''),
     }
     missing = [k for k, v in env.items() if not v]
     if missing:
@@ -29,13 +31,12 @@ def load_env():
 # ============================================================
 def get_access_token(env):
     import urllib.request, urllib.parse
-    tenant_id = env['TENANT_ID']
-    url = f'https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token'
+    url = f'https://login.microsoftonline.com/{env["TENANT_ID"]}/oauth2/v2.0/token'
     data = urllib.parse.urlencode({
-        'client_id': env['CLIENT_ID'],
+        'client_id':     env['CLIENT_ID'],
         'client_secret': env['CLIENT_SECRET'],
-        'scope': 'https://graph.microsoft.com/.default',
-        'grant_type': 'client_credentials'
+        'scope':         'https://graph.microsoft.com/.default',
+        'grant_type':    'client_credentials',
     }).encode()
     req = urllib.request.Request(url, data=data, method='POST')
     with urllib.request.urlopen(req) as resp:
@@ -48,10 +49,20 @@ def graph_get(token, url):
     import urllib.request
     req = urllib.request.Request(url, headers={
         'Authorization': f'Bearer {token}',
-        'Content-Type': 'application/json'
+        'Content-Type':  'application/json',
     })
     with urllib.request.urlopen(req) as resp:
         return json.loads(resp.read())
+
+def graph_post(token, url, payload):
+    import urllib.request
+    body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+    req = urllib.request.Request(url, data=body, method='POST', headers={
+        'Authorization': f'Bearer {token}',
+        'Content-Type':  'application/json; charset=utf-8',
+    })
+    with urllib.request.urlopen(req) as resp:
+        return resp.status
 
 # ============================================================
 # חילוץ תאריכים מטקסט
@@ -61,7 +72,7 @@ def extract_dates(text):
     MONTH_MAP = {
         'ינואר':'01','פברואר':'02','מרץ':'03','אפריל':'04',
         'מאי':'05','יוני':'06','יולי':'07','אוגוסט':'08',
-        'ספטמבר':'09','אוקטובר':'10','נובמבר':'11','דצמבר':'12'
+        'ספטמבר':'09','אוקטובר':'10','נובמבר':'11','דצמבר':'12',
     }
     date_patterns = [
         r'(\d{1,2})[/.](\d{1,2})[/.](\d{4})',
@@ -121,6 +132,112 @@ def save_data(data):
     DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
 
 # ============================================================
+# בניית דוח יומי HTML
+# ============================================================
+def build_report_html(new_items, all_items):
+    today = datetime.date.today().strftime('%d/%m/%Y')
+    today_iso = datetime.date.today().isoformat()
+
+    # קולות קוראים שמועד הגשתם בשבועיים הקרובים
+    upcoming = [
+        k for k in all_items
+        if k.get('deadline') and today_iso <= k['deadline'] <= (datetime.date.today() + datetime.timedelta(days=14)).isoformat()
+    ]
+    upcoming.sort(key=lambda x: x['deadline'])
+
+    def row(k, highlight=False):
+        bg = ' style="background:#fffbe6"' if highlight else ''
+        deadline = k.get('deadline') or '—'
+        budget = f'{k["budget"]:,} ₪' if k.get('budget') else '—'
+        return (
+            f'<tr{bg}>'
+            f'<td style="padding:6px 10px;border:1px solid #ddd">{k.get("name","")[:70]}</td>'
+            f'<td style="padding:6px 10px;border:1px solid #ddd;white-space:nowrap">{k.get("ministry","")}</td>'
+            f'<td style="padding:6px 10px;border:1px solid #ddd;white-space:nowrap">{deadline}</td>'
+            f'<td style="padding:6px 10px;border:1px solid #ddd;white-space:nowrap">{budget}</td>'
+            f'<td style="padding:6px 10px;border:1px solid #ddd">{k.get("status","")}</td>'
+            f'</tr>'
+        )
+
+    table_header = (
+        '<table dir="rtl" style="border-collapse:collapse;width:100%;font-size:14px">'
+        '<tr style="background:#2c5f8a;color:#fff">'
+        '<th style="padding:8px 10px;text-align:right">שם קול קורא</th>'
+        '<th style="padding:8px 10px;text-align:right">משרד</th>'
+        '<th style="padding:8px 10px;text-align:right">מועד הגשה</th>'
+        '<th style="padding:8px 10px;text-align:right">תקציב</th>'
+        '<th style="padding:8px 10px;text-align:right">סטטוס</th>'
+        '</tr>'
+    )
+
+    new_section = ''
+    if new_items:
+        rows = ''.join(row(k, highlight=True) for k in new_items)
+        new_section = f'''
+        <h2 style="color:#c0392b;margin-top:30px">📬 קולות קוראים חדשים ביממה החולפת ({len(new_items)})</h2>
+        {table_header}{rows}</table>
+        '''
+    else:
+        new_section = '''
+        <div style="background:#eaf7ea;border:1px solid #a8d8a8;border-radius:6px;padding:14px 18px;margin:20px 0;color:#2d7a2d;font-size:15px">
+            ✅ לא התקבלו קולות קוראים חדשים ביממה החולפת.
+        </div>
+        '''
+
+    upcoming_section = ''
+    if upcoming:
+        rows = ''.join(row(k) for k in upcoming)
+        upcoming_section = f'''
+        <h2 style="color:#8a6200;margin-top:30px">⏰ מועדי הגשה קרובים (14 יום הקרובים) ({len(upcoming)})</h2>
+        {table_header}{rows}</table>
+        '''
+
+    return f'''
+    <html><head><meta charset="utf-8"></head>
+    <body dir="rtl" style="font-family:Arial,sans-serif;max-width:800px;margin:auto;padding:20px;color:#333">
+        <div style="background:#2c5f8a;color:#fff;padding:18px 24px;border-radius:8px 8px 0 0">
+            <h1 style="margin:0;font-size:20px">📋 דוח יומי — ניטור קולות קוראים</h1>
+            <p style="margin:6px 0 0;opacity:.85">מועצה אזורית קרני שומרון | {today}</p>
+        </div>
+        <div style="border:1px solid #ddd;border-top:none;padding:20px;border-radius:0 0 8px 8px">
+            {new_section}
+            {upcoming_section}
+            <hr style="margin:30px 0;border:none;border-top:1px solid #eee">
+            <p style="font-size:12px;color:#999">
+                דוח זה נשלח אוטומטית מדי יום בשעה 09:00 ממערכת ניטור קולות קוראים.
+                סה"כ קולות קוראים במעקב: {len(all_items)}.
+            </p>
+        </div>
+    </body></html>
+    '''
+
+# ============================================================
+# שליחת דוח במייל דרך Graph API
+# ============================================================
+def send_daily_report(token, new_items, all_items, logger):
+    today = datetime.date.today().strftime('%d/%m/%Y')
+    subject = f'דוח יומי קולות קוראים — {today}'
+    if new_items:
+        subject = f'📬 {len(new_items)} קולות קוראים חדשים | {subject}'
+
+    html_body = build_report_html(new_items, all_items)
+
+    payload = {
+        'message': {
+            'subject': subject,
+            'body': {'contentType': 'HTML', 'content': html_body},
+            'toRecipients': [
+                {'emailAddress': {'address': addr}} for addr in REPORT_TO
+            ],
+        },
+        'saveToSentItems': 'false',
+    }
+
+    url = f'https://graph.microsoft.com/v1.0/users/{REPORT_FROM}/sendMail'
+    status = graph_post(token, url, payload)
+    logger.info(f'דוח נשלח ל-{", ".join(REPORT_TO)} (HTTP {status})')
+
+# ============================================================
 # סריקת תיבת המייל
 # ============================================================
 def scan_once(env, logger):
@@ -142,7 +259,7 @@ def scan_once(env, logger):
 
     data = load_data()
     processed_ids = set(data.get('processed_email_ids', []))
-    new_count = 0
+    new_items = []
 
     for msg in messages:
         if msg['id'] in processed_ids:
@@ -177,30 +294,29 @@ def scan_once(env, logger):
         }
         data['kol_korim'].append(kk)
         processed_ids.add(msg['id'])
-        new_count += 1
+        new_items.append(kk)
         logger.info(f'קול קורא חדש: {kk["name"]} | מועד: {kk["deadline"]} | משרד: {kk["ministry"]}')
 
     data['processed_email_ids'] = list(processed_ids)
     data['last_scan'] = datetime.datetime.now().isoformat()
     save_data(data)
 
-    if new_count > 0:
-        logger.info(f'נוספו {new_count} קולות קוראים חדשים')
-    else:
-        logger.info('אין קולות קוראים חדשים')
+    logger.info(f'נוספו {len(new_items)} קולות קוראים חדשים' if new_items else 'אין קולות קוראים חדשים')
+    return new_items, data['kol_korim']
 
 # ============================================================
 # לולאה ראשית
 # ============================================================
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--once', action='store_true', help='הרץ פעם אחת בלבד')
+    parser.add_argument('--once', action='store_true', help='סרוק פעם אחת')
+    parser.add_argument('--daily-report', action='store_true', help='סרוק ושלח דוח יומי במייל')
     args = parser.parse_args()
 
     logging.basicConfig(
         level=logging.INFO,
         format='%(asctime)s [%(levelname)s] %(message)s',
-        handlers=[logging.StreamHandler()]
+        handlers=[logging.StreamHandler()],
     )
     logger = logging.getLogger('monitor')
     logger.info('=== מערכת ניטור קולות קוראים — קרני שומרון ===')
@@ -208,7 +324,11 @@ def main():
     env = load_env()
     logger.info('פרטי חיבור נטענו בהצלחה')
 
-    if args.once:
+    if args.daily_report:
+        token = get_access_token(env)
+        new_items, all_items = scan_once(env, logger)
+        send_daily_report(token, new_items, all_items, logger)
+    elif args.once:
         scan_once(env, logger)
     else:
         while True:
