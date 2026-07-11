@@ -137,8 +137,31 @@ function getSheetData() {
 function getCallDetails(callNumber) {
   var data = getSheetData();
   for (var i = 0; i < data.calls.length; i++) {
-    if (data.calls[i].callNumber === callNumber) {
-      return data.calls[i];
+    var call = data.calls[i];
+    if (call.callNumber === callNumber) {
+      // אם אין תיאור בגיליון — שלוף בזמן אמת מקול מגן
+      if (!call.description && call.notes) {
+        var km = String(call.notes).match(/kolmagen:([^\s|]+)/);
+        if (km) {
+          try {
+            var desc = getKolmagenDescription_(km[1]);
+            if (desc) {
+              call.description = desc;
+              // שמור בגיליון לפעם הבאה
+              var ss = SpreadsheetApp.openById(SHEET_ID);
+              var sheet = ss.getSheetByName('קולות קוראים');
+              var rows = sheet.getDataRange().getValues();
+              for (var r = 1; r < rows.length; r++) {
+                if (String(rows[r][COL.CALL_NUMBER]).trim() === callNumber) {
+                  sheet.getRange(r + 1, COL.DESCRIPTION + 1).setValue(desc);
+                  break;
+                }
+              }
+            }
+          } catch(e) { Logger.log('getKolmagenDescription_ failed: ' + e); }
+        }
+      }
+      return call;
     }
   }
   return null;
