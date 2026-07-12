@@ -115,8 +115,12 @@ def get_token(env):
         'grant_type':    'client_credentials',
     }).encode()
     req = urllib.request.Request(url, data=data, method='POST')
-    with urllib.request.urlopen(req) as resp:
-        result = json.loads(resp.read())
+    try:
+        with urllib.request.urlopen(req) as resp:
+            result = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        body = e.read().decode()
+        raise Exception(f'שגיאת אימות Azure ({e.code}): {body}')
     if 'access_token' not in result:
         raise Exception(f'שגיאת טוקן: {result}')
     return result['access_token']
@@ -149,7 +153,6 @@ def setup_categories_for_user(token, email, logger):
     for cat in CATEGORIES:
         name = cat['name']
         if name in existing:
-            # עדכן צבע אם שונה
             if existing[name].get('color') != cat['color']:
                 cat_id = existing[name]['id']
                 graph_request(token, 'PATCH',
