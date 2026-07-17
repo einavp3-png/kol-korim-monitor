@@ -16,7 +16,6 @@ CHECK_DAYS_BACK = 30
 def load_env():
     env = {
         'CLIENT_ID': os.environ.get('CLIENT_ID', ''),
-        'CLIENT_SECRET': os.environ.get('CLIENT_SECRET', ''),
         'TENANT_ID': os.environ.get('TENANT_ID', ''),
     }
     missing = [k for k, v in env.items() if not v]
@@ -27,14 +26,27 @@ def load_env():
 # ============================================================
 # חיבור ל-Microsoft Graph API
 # ============================================================
+def get_github_oidc_token(audience='api://AzureADTokenExchange'):
+    """מבקש מ-GitHub Actions טוקן זיהוי חתום (OIDC) — תחליף ל-Client Secret."""
+    import urllib.request, urllib.parse
+    request_url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL']
+    request_token = os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']
+    url = f'{request_url}&audience={urllib.parse.quote(audience)}'
+    req = urllib.request.Request(url, headers={'Authorization': f'Bearer {request_token}'})
+    with urllib.request.urlopen(req) as resp:
+        return json.loads(resp.read())['value']
+
+
 def get_access_token(env):
     import urllib.request, urllib.parse
+    github_token = get_github_oidc_token()
     tenant_id = env['TENANT_ID']
     url = f'https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token'
     data = urllib.parse.urlencode({
         'client_id': env['CLIENT_ID'],
-        'client_secret': env['CLIENT_SECRET'],
         'scope': 'https://graph.microsoft.com/.default',
+        'client_assertion_type': 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+        'client_assertion': github_token,
         'grant_type': 'client_credentials'
     }).encode()
     req = urllib.request.Request(url, data=data, method='POST')

@@ -1,8 +1,10 @@
 name: Kol Korim Monitor
 
 on:
-  # ה-schedule הושבת זמנית — ההרצות נכשלו באופן קבוע (חיבור ל-Azure פג תוקף)
-  # ושלחו הצפת מיילי כישלון. יש להחזיר אחרי תיקון ה-CLIENT_SECRET.
+  # ה-schedule הושבת זמנית — עברנו לאימות ללא Client Secret (OIDC), וזה
+  # דורש הגדרת Federated credential על ה-App Registration ב-Azure לפני
+  # שההרצות האוטומטיות יחזרו. יש להחזיר את ה-schedule אחרי אימות שהרצה
+  # ידנית מצליחה.
   # schedule:
   #   - cron: '*/15 * * * *'  # כל 15 דקות
   workflow_dispatch:  # אפשרות להפעלה ידנית
@@ -10,7 +12,10 @@ on:
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    
+    permissions:
+      id-token: write   # נדרש כדי לקבל טוקן OIDC ולהתחבר ל-Azure בלי Client Secret
+      contents: write   # נדרש לשמירת data/ בחזרה לריפו
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -26,7 +31,6 @@ jobs:
       - name: Run monitor
         env:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           TENANT_ID: ${{ secrets.TENANT_ID }}
         run: python monitor.py --once
 
