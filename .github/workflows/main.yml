@@ -1,8 +1,10 @@
 name: Kol Korim Monitor
 
 on:
-  schedule:
-    - cron: '*/15 * * * *'  # כל 15 דקות
+  # ה-schedule הושבת זמנית — ההרצות נכשלו באופן קבוע (חיבור ל-Azure פג תוקף)
+  # ושלחו הצפת מיילי כישלון. יש להחזיר אחרי תיקון ה-CLIENT_SECRET.
+  # schedule:
+  #   - cron: '*/15 * * * *'  # כל 15 דקות
   workflow_dispatch:  # אפשרות להפעלה ידנית
 
 jobs:
