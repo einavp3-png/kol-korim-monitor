@@ -38,7 +38,7 @@ def get_github_oidc_token(audience='api://AzureADTokenExchange'):
 
 
 def get_access_token(env):
-    import urllib.request, urllib.parse
+    import urllib.request, urllib.parse, urllib.error
     github_token = get_github_oidc_token()
     tenant_id = env['TENANT_ID']
     url = f'https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token'
@@ -50,8 +50,12 @@ def get_access_token(env):
         'grant_type': 'client_credentials'
     }).encode()
     req = urllib.request.Request(url, data=data, method='POST')
-    with urllib.request.urlopen(req) as resp:
-        result = json.loads(resp.read())
+    try:
+        with urllib.request.urlopen(req) as resp:
+            result = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        error_body = e.read().decode('utf-8', errors='replace')
+        raise Exception(f'שגיאת HTTP {e.code} בקבלת טוקן מ-Azure:\n{error_body}')
     if 'access_token' not in result:
         raise Exception(f'שגיאה בקבלת טוקן: {result}')
     return result['access_token']
