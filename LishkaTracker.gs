@@ -133,7 +133,7 @@ function _setupTopicsSheet(ss) {
 
   var statusRange = sh.getRange(2, COL.STATUS, maxRows, 1);
   var statusRule = SpreadsheetApp.newDataValidation()
-    .requireValueInList(['חדש','בטיפול','ממתין לאישור','אושר','הושלם','בוטל'], true)
+    .requireValueInList(['חדש','בתכנון','בטיפול','ממתין לאישור','אושר','הושלם','בוטל'], true)
     .build();
   statusRange.setDataValidation(statusRule);
 
@@ -625,7 +625,7 @@ function _doSendWeeklySummary(withConfirm) {
   var dateStr = Utilities.formatDate(today, 'Asia/Jerusalem', 'dd/MM/yyyy');
 
   // איסוף נושאים פעילים לכל משתמש
-  var activeStatuses = ['חדש','בטיפול','ממתין לאישור'];
+  var activeStatuses = ['חדש','בתכנון','בטיפול','ממתין לאישור'];
 
   var byOwner = {};
   Object.keys(CONFIG.EMAILS).forEach(function(key) {
