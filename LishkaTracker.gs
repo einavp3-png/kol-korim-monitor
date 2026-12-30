@@ -32,6 +32,7 @@ var CONFIG = {
   SHEET_DASHBOARD:'דשבורד',
   SHEET_LOG:      'לוג פעולות',
   SHEET_SETTINGS: 'הגדרות',
+  SHEET_REPORTS:  'דוחות',
 };
 
 // עמודות גיליון נושאים
@@ -40,15 +41,17 @@ var COL = {
   DATE_OPEN:    2,
   TITLE:        3,
   DESCRIPTION:  4,
-  OWNER:        5,
-  PRIORITY:     6,
-  STATUS:       7,
-  DUE_DATE:     8,
-  NOTES:        9,
-  EINAV_NEEDED: 10,
-  EINAV_STATUS: 11,
-  EINAV_DATE:   12,
-  EMAIL_SENT:   13,
+  PROJECT:      5,
+  OWNER:        6,
+  PRIORITY:     7,
+  STATUS:       8,
+  DUE_DATE:     9,
+  NOTES:        10,
+  SOURCE_LINK:  11,
+  EINAV_NEEDED: 12,
+  EINAV_STATUS: 13,
+  EINAV_DATE:   14,
+  EMAIL_SENT:   15,
 };
 
 // ===== הגדרת הגיליון הראשית =====
@@ -60,12 +63,14 @@ function setupSpreadsheet() {
   _ensureSheet(ss, CONFIG.SHEET_TOPICS);
   _ensureSheet(ss, CONFIG.SHEET_PROJECTS);
   _ensureSheet(ss, CONFIG.SHEET_DASHBOARD);
+  _ensureSheet(ss, CONFIG.SHEET_REPORTS);
   _ensureSheet(ss, CONFIG.SHEET_LOG);
   _ensureSheet(ss, CONFIG.SHEET_SETTINGS);
 
   _setupTopicsSheet(ss);
   _setupProjectsSheet(ss);
   _setupDashboard(ss);
+  _setupReportsSheet(ss);
   _setupLogSheet(ss);
   _setupSettingsSheet(ss);
   _setupMenu();
@@ -89,8 +94,8 @@ function _setupTopicsSheet(ss) {
 
   // כותרות
   var headers = [
-    'מס\'', 'תאריך פתיחה', 'נושא', 'תיאור / פרטים', 'אחראי',
-    'עדיפות', 'סטטוס', 'תאריך יעד', 'הערות',
+    'מס\'', 'תאריך פתיחה', 'נושא', 'תיאור / פרטים', 'פרויקט', 'אחראי',
+    'עדיפות', 'סטטוס', 'תאריך יעד', 'הערות', 'קישור לסיכום / מקור',
     'דרוש אישור עינב', 'אישור עינב', 'תאריך אישור', 'מייל נשלח'
   ];
 
@@ -105,13 +110,15 @@ function _setupTopicsSheet(ss) {
   // רוחב עמודות
   sh.setColumnWidth(COL.ID, 50);
   sh.setColumnWidth(COL.DATE_OPEN, 110);
-  sh.setColumnWidth(COL.TITLE, 260);
-  sh.setColumnWidth(COL.DESCRIPTION, 300);
-  sh.setColumnWidth(COL.OWNER, 130);
+  sh.setColumnWidth(COL.TITLE, 230);
+  sh.setColumnWidth(COL.DESCRIPTION, 260);
+  sh.setColumnWidth(COL.PROJECT, 150);
+  sh.setColumnWidth(COL.OWNER, 120);
   sh.setColumnWidth(COL.PRIORITY, 90);
   sh.setColumnWidth(COL.STATUS, 120);
-  sh.setColumnWidth(COL.DUE_DATE, 110);
-  sh.setColumnWidth(COL.NOTES, 200);
+  sh.setColumnWidth(COL.DUE_DATE, 100);
+  sh.setColumnWidth(COL.NOTES, 180);
+  sh.setColumnWidth(COL.SOURCE_LINK, 200);
   sh.setColumnWidth(COL.EINAV_NEEDED, 110);
   sh.setColumnWidth(COL.EINAV_STATUS, 110);
   sh.setColumnWidth(COL.EINAV_DATE, 110);
@@ -157,8 +164,8 @@ function _setupTopicsSheet(ss) {
   // דוגמה — שורה לדוגמה
   var today = new Date();
   var demoRow = [
-    1, today, 'נושא לדוגמה', 'תיאור קצר של הנושא', 'עידו',
-    'גבוהה', 'חדש', new Date(today.getTime() + 7*24*60*60*1000), '',
+    1, today, 'נושא לדוגמה', 'תיאור קצר של הנושא', '', 'עידו',
+    'גבוהה', 'חדש', new Date(today.getTime() + 7*24*60*60*1000), '', '',
     'לא', '', '', 'לא'
   ];
   sh.getRange(2, 1, 1, demoRow.length).setValues([demoRow]);
@@ -434,6 +441,9 @@ function _setupMenu() {
     .addItem('📧 שלח סיכום לאדם ספציפי...', 'sendSummaryToOne')
     .addSeparator()
     .addItem('🔄 רענן דשבורד', 'refreshDashboard')
+    .addSeparator()
+    .addItem('📊 הפק דוח סטטוס פרויקטים', 'generateProjectStatusReport')
+    .addSeparator()
     .addItem('⚙️ הגדר טריגר שבועי אוטומטי', 'setupWeeklyTrigger')
     .addSeparator()
     .addItem('🚀 אתחל מחדש (הגדרה ראשונית)', 'setupSpreadsheet')
@@ -458,6 +468,12 @@ function addNewTopic() {
   var descResp = ui.prompt('נושא חדש', 'תיאור / פרטים (אפשרי לדלג):', ui.ButtonSet.OK_CANCEL);
   var desc = descResp.getSelectedButton() === ui.Button.OK ? descResp.getResponseText().trim() : '';
 
+  var projectResp = ui.prompt('נושא חדש', 'שם הפרויקט הקשור (אפשרי לדלג):', ui.ButtonSet.OK_CANCEL);
+  var project = projectResp.getSelectedButton() === ui.Button.OK ? projectResp.getResponseText().trim() : '';
+
+  var linkResp = ui.prompt('נושא חדש', 'קישור לסיכום הפגישה / קובץ מקור מ-Google Drive\n(הדביקי את הקישור, או דלגי):', ui.ButtonSet.OK_CANCEL);
+  var sourceLink = linkResp.getSelectedButton() === ui.Button.OK ? linkResp.getResponseText().trim() : '';
+
   // מציאת שורה הבאה + מספר רץ
   var lastRow = sh.getLastRow();
   var nextId = lastRow > 1 ? (sh.getRange(lastRow, COL.ID).getValue() || 0) + 1 : 1;
@@ -467,11 +483,13 @@ function addNewTopic() {
     new Date(),
     title,
     desc,
+    project,
     '', // אחראי
     'בינונית',
     'חדש',
     '', // תאריך יעד
     '', // הערות
+    sourceLink,
     'לא',
     '',
     '',
@@ -818,6 +836,217 @@ function refreshDashboard() {
     SpreadsheetApp.getActiveSpreadsheet().getSheetByName(CONFIG.SHEET_DASHBOARD)
   );
   SpreadsheetApp.getUi().alert('✅ הדשבורד רוענן!');
+}
+
+// ===== הגדרת לשונית דוחות =====
+function _setupReportsSheet(ss) {
+  var sh = ss.getSheetByName(CONFIG.SHEET_REPORTS);
+  sh.clear();
+  sh.setRightToLeft(true);
+
+  sh.getRange('A1').setValue('📊 דוחות — לשכת ראש המועצה קרני שומרון');
+  sh.getRange('A1').setFontSize(16).setFontWeight('bold').setFontColor('#1a73e8');
+
+  sh.getRange('A3').setValue('הדוחות הזמינים:');
+  sh.getRange('A3').setFontWeight('bold');
+
+  var reportList = [
+    ['📋 דוח סטטוס פרויקטים', 'מציג את מצב כל פרויקט + המשימות הקשורות', 'הרץ: generateProjectStatusReport()'],
+  ];
+
+  for (var i = 0; i < reportList.length; i++) {
+    sh.getRange(4+i, 1).setValue(reportList[i][0]).setFontWeight('bold');
+    sh.getRange(4+i, 2).setValue(reportList[i][1]);
+    sh.getRange(4+i, 3).setValue(reportList[i][2]).setFontColor('#80868b').setFontStyle('italic');
+  }
+
+  sh.setColumnWidth(1, 250);
+  sh.setColumnWidth(2, 350);
+  sh.setColumnWidth(3, 280);
+  sh.setTabColor('#e37400');
+}
+
+// ===== ייצור דוח סטטוס פרויקטים =====
+function generateProjectStatusReport() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var shProjects = ss.getSheetByName(CONFIG.SHEET_PROJECTS);
+  var shTopics   = ss.getSheetByName(CONFIG.SHEET_TOPICS);
+
+  // קרא פרויקטים
+  var projData = shProjects.getDataRange().getValues();
+  // קרא נושאים
+  var topicsData = shTopics.getDataRange().getValues();
+
+  // בנה מפה: שם פרויקט → רשימת משימות
+  var tasksByProject = {};
+  for (var t = 1; t < topicsData.length; t++) {
+    var tRow = topicsData[t];
+    var projName = (tRow[COL.PROJECT - 1] || '').toString().trim();
+    if (!projName) continue;
+    if (!tasksByProject[projName]) tasksByProject[projName] = [];
+    tasksByProject[projName].push({
+      title:    tRow[COL.TITLE - 1],
+      status:   tRow[COL.STATUS - 1],
+      priority: tRow[COL.PRIORITY - 1],
+      owner:    tRow[COL.OWNER - 1],
+      dueDate:  tRow[COL.DUE_DATE - 1] ? Utilities.formatDate(new Date(tRow[COL.DUE_DATE - 1]), 'Asia/Jerusalem', 'dd/MM/yyyy') : '—',
+      sourceLink: tRow[COL.SOURCE_LINK - 1] || '',
+    });
+  }
+
+  // מצא או צור גיליון דוח
+  var reportSheetName = 'דוח סטטוס פרויקטים';
+  var shReport = ss.getSheetByName(reportSheetName);
+  if (!shReport) {
+    shReport = ss.insertSheet(reportSheetName);
+  } else {
+    shReport.clear();
+  }
+  shReport.setRightToLeft(true);
+
+  var now = Utilities.formatDate(new Date(), 'Asia/Jerusalem', 'dd/MM/yyyy HH:mm');
+  var row = 1;
+
+  // כותרת ראשית
+  shReport.getRange(row, 1, 1, 7).merge();
+  shReport.getRange(row, 1).setValue('📋 דוח סטטוס פרויקטים — לשכת ראש המועצה קרני שומרון');
+  shReport.getRange(row, 1).setFontSize(16).setFontWeight('bold').setFontColor('#1a73e8').setBackground('#e8f0fe');
+  row++;
+
+  shReport.getRange(row, 1).setValue('עודכן: ' + now).setFontColor('#80868b').setFontSize(10);
+  row += 2;
+
+  var statusColors = {
+    'הושלם':  { bg: '#e6f4ea', fg: '#137333' },
+    'בביצוע': { bg: '#e8f0fe', fg: '#1a73e8' },
+    'תכנון':  { bg: '#fef7e0', fg: '#e37400' },
+    'עצור':   { bg: '#fce8e6', fg: '#c5221f' },
+    'בוטל':   { bg: '#f1f3f4', fg: '#80868b' },
+  };
+
+  // עבור על כל פרויקט
+  for (var p = 1; p < projData.length; p++) {
+    var proj = projData[p];
+    var projName    = (proj[2] || '').toString().trim();  // עמודה 3: שם פרויקט
+    var projOwner   = (proj[4] || '').toString();         // עמודה 5: מוביל
+    var projStatus  = (proj[6] || '').toString();         // עמודה 7: סטטוס
+    var projProgress= (proj[7] || 0);                     // עמודה 8: התקדמות %
+    var projDue     = proj[8] ? Utilities.formatDate(new Date(proj[8]), 'Asia/Jerusalem', 'dd/MM/yyyy') : '—';
+    var projBudget  = proj[9] ? proj[9].toString() : '';  // עמודה 10: תקציב
+    var projNotes   = (proj[10] || '').toString();        // עמודה 11: הערות
+
+    if (!projName) continue;
+
+    var tasks = tasksByProject[projName] || [];
+    var doneCount     = tasks.filter(function(t){ return t.status === 'הושלם'; }).length;
+    var activeCount   = tasks.filter(function(t){ return ['חדש','בתכנון','בטיפול','ממתין לאישור','אושר'].indexOf(t.status) > -1; }).length;
+    var highCount     = tasks.filter(function(t){ return t.priority === 'גבוהה' && t.status !== 'הושלם' && t.status !== 'בוטל'; }).length;
+    var totalTasks    = tasks.length;
+
+    // ===== שורת כותרת פרויקט =====
+    var sc = statusColors[projStatus] || { bg: '#f8f9fa', fg: '#202124' };
+    shReport.getRange(row, 1, 1, 7).merge();
+    shReport.getRange(row, 1)
+      .setValue('▌ ' + projName + '   |   ' + projStatus + '   |   מוביל: ' + projOwner + '   |   יעד: ' + projDue)
+      .setBackground(sc.bg).setFontColor(sc.fg).setFontWeight('bold').setFontSize(12);
+    row++;
+
+    // ===== שורת מדדים =====
+    var progressBar = _makeProgressBar(projProgress);
+    shReport.getRange(row, 1).setValue('התקדמות: ' + progressBar + ' ' + projProgress + '%').setFontFamily('Courier New').setFontColor('#1a73e8');
+    shReport.getRange(row, 2).setValue('✅ הושלמו: ' + doneCount).setFontColor('#137333');
+    shReport.getRange(row, 3).setValue('🔄 פעילות: ' + activeCount).setFontColor('#1a73e8');
+    shReport.getRange(row, 4).setValue('🔴 דחופות: ' + highCount).setFontColor(highCount > 0 ? '#c5221f' : '#80868b');
+    shReport.getRange(row, 5).setValue('📁 סה"כ משימות: ' + totalTasks).setFontColor('#80868b');
+    if (projBudget) shReport.getRange(row, 6).setValue('💰 תקציב: ₪' + Number(projBudget).toLocaleString()).setFontColor('#0f9d58');
+    shReport.getRange(row, 1, 1, 7).setBackground('#fafafa');
+    row++;
+
+    // ===== הערות פרויקט =====
+    if (projNotes) {
+      shReport.getRange(row, 1, 1, 7).merge();
+      shReport.getRange(row, 1).setValue('📝 ' + projNotes).setFontColor('#5f6368').setFontStyle('italic');
+      shReport.getRange(row, 1, 1, 7).setBackground('#fafafa');
+      row++;
+    }
+
+    // ===== משימות פתוחות דחופות =====
+    var urgentTasks = tasks.filter(function(t){
+      return t.priority === 'גבוהה' && t.status !== 'הושלם' && t.status !== 'בוטל';
+    });
+    if (urgentTasks.length > 0) {
+      shReport.getRange(row, 1).setValue('  משימות דחופות:').setFontColor('#c5221f').setFontWeight('bold');
+      shReport.getRange(row, 1, 1, 7).setBackground('#fff8f7');
+      row++;
+      urgentTasks.forEach(function(t) {
+        shReport.getRange(row, 1).setValue('  🔴 ' + t.title);
+        shReport.getRange(row, 2).setValue(t.owner);
+        shReport.getRange(row, 3).setValue(t.status);
+        shReport.getRange(row, 4).setValue('יעד: ' + t.dueDate);
+        if (t.sourceLink) {
+          shReport.getRange(row, 5).setValue('📎 מקור').setFontColor('#1a73e8');
+          try { shReport.getRange(row, 5).setFormula('=HYPERLINK("' + t.sourceLink + '","📎 מקור")'); } catch(e) {}
+        }
+        shReport.getRange(row, 1, 1, 7).setBackground('#fff8f7');
+        row++;
+      });
+    }
+
+    // ===== כל שאר המשימות =====
+    var otherTasks = tasks.filter(function(t){
+      return !(t.priority === 'גבוהה' && t.status !== 'הושלם' && t.status !== 'בוטל');
+    });
+    if (otherTasks.length > 0) {
+      shReport.getRange(row, 1).setValue('  שאר המשימות:').setFontColor('#5f6368').setFontWeight('bold');
+      shReport.getRange(row, 1, 1, 7).setBackground('#f8f9fa');
+      row++;
+      otherTasks.forEach(function(t) {
+        var isDone = t.status === 'הושלם';
+        shReport.getRange(row, 1).setValue('  ' + (isDone ? '✅' : '◻') + ' ' + t.title).setFontColor(isDone ? '#137333' : '#202124');
+        shReport.getRange(row, 2).setValue(t.owner).setFontColor('#5f6368');
+        shReport.getRange(row, 3).setValue(t.status).setFontColor('#5f6368');
+        shReport.getRange(row, 4).setValue('יעד: ' + t.dueDate).setFontColor('#5f6368');
+        if (t.sourceLink) {
+          try { shReport.getRange(row, 5).setFormula('=HYPERLINK("' + t.sourceLink + '","📎 מקור")'); } catch(e) {}
+        }
+        shReport.getRange(row, 1, 1, 7).setBackground(isDone ? '#f0faf3' : '#f8f9fa');
+        row++;
+      });
+    }
+
+    // ===== משימות ללא קישור לפרויקט זה =====
+    if (tasks.length === 0) {
+      shReport.getRange(row, 1, 1, 7).merge();
+      shReport.getRange(row, 1).setValue('  אין משימות מקושרות לפרויקט זה').setFontColor('#80868b').setFontStyle('italic');
+      shReport.getRange(row, 1, 1, 7).setBackground('#f8f9fa');
+      row++;
+    }
+
+    // מרווח בין פרויקטים
+    row += 2;
+  }
+
+  // עמודות רוחב
+  shReport.setColumnWidth(1, 300);
+  shReport.setColumnWidth(2, 110);
+  shReport.setColumnWidth(3, 130);
+  shReport.setColumnWidth(4, 110);
+  shReport.setColumnWidth(5, 100);
+  shReport.setColumnWidth(6, 150);
+  shReport.setColumnWidth(7, 100);
+  shReport.setTabColor('#e37400');
+
+  _logAction('ייצור דוח', 'דוח סטטוס פרויקטים');
+
+  ss.setActiveSheet(shReport);
+  SpreadsheetApp.getUi().alert('✅ הדוח הופק בהצלחה!\n\nניתן לשמור אותו כ-PDF ולשלוח.');
+}
+
+function _makeProgressBar(pct) {
+  pct = Math.max(0, Math.min(100, Number(pct) || 0));
+  var filled = Math.round(pct / 10);
+  var empty  = 10 - filled;
+  return '█'.repeat(filled) + '░'.repeat(empty);
 }
 
 // ===== עזר: לוג =====
