@@ -894,13 +894,20 @@ function _setupReportsSheet(ss) {
 }
 
 // ===== ייצור דוח סטטוס פרויקטים =====
+// עמודות בגיליון "משימות": 1=מזהה, 2=משימה, 3=מזהה פרויקט, 4=שם הפרויקט,
+//   5=אחראי, 6=סטטוס, 9=תאריך יעד, 10=הערות, 14=עדיפות
+var COL_M = { TITLE:2, PROJECT_ID:3, PROJECT:4, OWNER:5, STATUS:6, DUE_DATE:9, NOTES:10, PRIORITY:14 };
+
 function generateProjectStatusReport() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var shProjects = ss.getSheetByName(CONFIG.SHEET_PROJECTS);
   var shTopics   = ss.getSheetByName(CONFIG.SHEET_TOPICS);
 
-  // קרא פרויקטים
-  var projData = shProjects.getDataRange().getValues();
+  if (!shProjects || !shTopics) {
+    SpreadsheetApp.getUi().alert('שגיאה: לא נמצא גיליון "' + CONFIG.SHEET_PROJECTS + '" או "' + CONFIG.SHEET_TOPICS + '"');
+    return;
+  }
+
   // קרא נושאים
   var topicsData = shTopics.getDataRange().getValues();
 
@@ -908,18 +915,21 @@ function generateProjectStatusReport() {
   var tasksByProject = {};
   for (var t = 1; t < topicsData.length; t++) {
     var tRow = topicsData[t];
-    var projName = (tRow[COL.PROJECT - 1] || '').toString().trim();
+    var projName = (tRow[COL_M.PROJECT - 1] || '').toString().trim();
     if (!projName) continue;
     if (!tasksByProject[projName]) tasksByProject[projName] = [];
+    var dueRaw = tRow[COL_M.DUE_DATE - 1];
     tasksByProject[projName].push({
-      title:    tRow[COL.TITLE - 1],
-      status:   tRow[COL.STATUS - 1],
-      priority: tRow[COL.PRIORITY - 1],
-      owner:    tRow[COL.OWNER - 1],
-      dueDate:  tRow[COL.DUE_DATE - 1] ? Utilities.formatDate(new Date(tRow[COL.DUE_DATE - 1]), 'Asia/Jerusalem', 'dd/MM/yyyy') : '—',
-      sourceLink: tRow[COL.SOURCE_LINK - 1] || '',
+      title:    tRow[COL_M.TITLE - 1],
+      status:   tRow[COL_M.STATUS - 1],
+      priority: tRow[COL_M.PRIORITY - 1],
+      owner:    tRow[COL_M.OWNER - 1],
+      dueDate:  dueRaw ? Utilities.formatDate(new Date(dueRaw), 'Asia/Jerusalem', 'dd/MM/yyyy') : '—',
     });
   }
+
+  // קרא פרויקטים
+  var projData = shProjects.getDataRange().getValues();
 
   // מצא או צור גיליון דוח
   var reportSheetName = 'דוח סטטוס פרויקטים';
