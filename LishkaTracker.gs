@@ -329,6 +329,17 @@ function _setupDashboard(ss) {
     sh.getRange(20+p, 2).setHorizontalAlignment('center').setFontWeight('bold').setFontSize(12);
   }
 
+  // ===== כפתור דוח סטטוס פרויקטים =====
+  sh.getRange('A26').setValue('📊 הפק דוח סטטוס פרויקטים');
+  sh.getRange('A26')
+    .setBackground('#1a73e8')
+    .setFontColor('white')
+    .setFontWeight('bold')
+    .setFontSize(13)
+    .setHorizontalAlignment('center');
+  sh.getRange('A27').setValue('← לחצי על התא למעלה להפקת הדוח');
+  sh.getRange('A27').setFontColor('#5f6368').setFontSize(10).setHorizontalAlignment('center');
+
   sh.setColumnWidth(1, 200);
   sh.setColumnWidth(2, 100);
   sh.setColumnWidth(3, 30);
@@ -406,6 +417,14 @@ function _setupMenu() {
     .addSeparator()
     .addItem('🚀 אתחל מחדש (הגדרה ראשונית)', 'setupSpreadsheet')
     .addToUi();
+}
+
+function onSelectionChange(e) {
+  var sheet = e.range.getSheet();
+  if (sheet.getName() !== CONFIG.SHEET_DASHBOARD) return;
+  if (e.range.getA1Notation() === 'A26') {
+    generateProjectStatusReport();
+  }
 }
 
 function onOpen() {
