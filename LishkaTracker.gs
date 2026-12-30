@@ -454,6 +454,31 @@ function onOpen() {
   _setupMenu();
 }
 
+// ===== יצירת פרויקט חדש (מתוך addNewTopic או עצמאי) =====
+function _createNewProject(ss, projName) {
+  var sh = ss.getSheetByName(CONFIG.SHEET_PROJECTS);
+  var lastRow = sh.getLastRow();
+  var nextId = lastRow > 1 ? (sh.getRange(lastRow, 1).getValue() || 0) + 1 : 1;
+
+  var newProjRow = [
+    nextId,
+    new Date(),
+    projName,
+    '', // תיאור
+    '', // מוביל
+    '', // צוות
+    'תכנון', // סטטוס ברירת מחדל
+    0,  // התקדמות
+    '', // תאריך יעד
+    '', // תקציב
+    '', // הערות
+    new Date()
+  ];
+  sh.appendRow(newProjRow);
+  _logAction('פרויקט חדש', 'נוצר פרויקט: ' + projName);
+  SpreadsheetApp.getUi().alert('✅ הפרויקט "' + projName + '" נוצר!\n\nהמשימה קושרה אליו. תוכלי להשלים את פרטי הפרויקט בלשונית "פרויקטים".');
+}
+
 // ===== הוספת נושא חדש =====
 function addNewTopic() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -468,8 +493,33 @@ function addNewTopic() {
   var descResp = ui.prompt('נושא חדש', 'תיאור / פרטים (אפשרי לדלג):', ui.ButtonSet.OK_CANCEL);
   var desc = descResp.getSelectedButton() === ui.Button.OK ? descResp.getResponseText().trim() : '';
 
-  var projectResp = ui.prompt('נושא חדש', 'שם הפרויקט הקשור (אפשרי לדלג):', ui.ButtonSet.OK_CANCEL);
+  // בנה רשימת פרויקטים קיימים
+  var shProj = ss.getSheetByName(CONFIG.SHEET_PROJECTS);
+  var existingProjects = [];
+  if (shProj && shProj.getLastRow() > 1) {
+    var projVals = shProj.getRange(2, 3, shProj.getLastRow() - 1, 1).getValues();
+    projVals.forEach(function(r){ if (r[0]) existingProjects.push(r[0].toString().trim()); });
+  }
+
+  var projectPromptText = existingProjects.length > 0
+    ? 'פרויקטים קיימים:\n' + existingProjects.join('\n') + '\n\n' +
+      'הקלידי שם פרויקט מהרשימה, או שם חדש ליצירת פרויקט חדש.\n(דלגי — אם המשימה לא שייכת לפרויקט)'
+    : 'הקלידי שם פרויקט (יפתח פרויקט חדש), או דלגי:';
+
+  var projectResp = ui.prompt('נושא חדש — פרויקט', projectPromptText, ui.ButtonSet.OK_CANCEL);
   var project = projectResp.getSelectedButton() === ui.Button.OK ? projectResp.getResponseText().trim() : '';
+
+  // אם הפרויקט לא קיים — פתח פרויקט חדש אוטומטית
+  if (project && existingProjects.indexOf(project) === -1) {
+    var createNew = ui.alert(
+      'פרויקט חדש',
+      '"' + project + '" לא קיים ברשימת הפרויקטים.\nליצור פרויקט חדש?',
+      ui.ButtonSet.YES_NO
+    );
+    if (createNew === ui.Button.YES) {
+      _createNewProject(ss, project);
+    }
+  }
 
   var linkResp = ui.prompt('נושא חדש', 'קישור לסיכום הפגישה / קובץ מקור מ-Google Drive\n(הדביקי את הקישור, או דלגי):', ui.ButtonSet.OK_CANCEL);
   var sourceLink = linkResp.getSelectedButton() === ui.Button.OK ? linkResp.getResponseText().trim() : '';
