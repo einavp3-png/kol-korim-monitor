@@ -28,7 +28,7 @@ var CONFIG = {
     'einav@kshomron.co.il':    'עינב',
     'yonatani@kshomron.co.il': 'יונתן י.',
   },
-  SHEET_TOPICS:   'נושאים',
+  SHEET_TOPICS:   'משימות',
   SHEET_PROJECTS: 'פרויקטים',
   SHEET_DASHBOARD:'דשבורד',
   SHEET_LOG:      'לוג פעולות',
