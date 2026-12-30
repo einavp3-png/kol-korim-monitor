@@ -54,8 +54,8 @@ var COL = {
   EMAIL_SENT:   15,
 };
 
-// ===== הגדרת הגיליון — שלב 1 מתוך 3 =====
-function setupPart1_Topics() {
+// ===== הגדרת הגיליון הראשית =====
+function setupSpreadsheet() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ss.setName('מעקב לשכה — קרני שומרון');
   _ensureSheet(ss, CONFIG.SHEET_TOPICS);
@@ -65,30 +65,13 @@ function setupPart1_Topics() {
   _ensureSheet(ss, CONFIG.SHEET_LOG);
   _ensureSheet(ss, CONFIG.SHEET_SETTINGS);
   _setupTopicsSheet(ss);
-  SpreadsheetApp.getUi().alert('✅ שלב 1 הושלם — גיליון נושאים נוצר!\n\nכעת הרצי: setupPart2_Projects');
-}
-
-// ===== הגדרת הגיליון — שלב 2 מתוך 3 =====
-function setupPart2_Projects() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
   _setupProjectsSheet(ss);
-  _setupLogSheet(ss);
-  _setupSettingsSheet(ss);
-  SpreadsheetApp.getUi().alert('✅ שלב 2 הושלם — פרויקטים, לוג והגדרות נוצרו!\n\nכעת הרצי: setupPart3_Dashboard');
-}
-
-// ===== הגדרת הגיליון — שלב 3 מתוך 3 =====
-function setupPart3_Dashboard() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
   _setupDashboard(ss);
   _setupReportsSheet(ss);
+  _setupLogSheet(ss);
+  _setupSettingsSheet(ss);
   _setupMenu();
-  SpreadsheetApp.getUi().alert('✅ ההגדרה הושלמה בהצלחה!\n\nכעת תוכלי:\n• להוסיף נושאים בלשונית "נושאים"\n• ללחוץ "אשר נושא" לאישור עינב\n• להגדיר טריגר שבועי ממנו תישלחנה סיכומים');
-}
-
-// ===== הגדרת הגיליון הראשית (נשמרת לתאימות) =====
-function setupSpreadsheet() {
-  setupPart1_Topics();
+  SpreadsheetApp.getUi().alert('✅ המערכת הוגדרה בהצלחה!\n\nכעת תוכלי:\n• להוסיף נושאים בלשונית "נושאים"\n• ללחוץ "אשר נושא" לאישור עינב\n• להגדיר טריגר שבועי ממנו תישלחנה סיכומים');
 }
 
 function _ensureSheet(ss, name) {
@@ -119,23 +102,6 @@ function _setupTopicsSheet(ss) {
   hRow.setFontWeight('bold');
   hRow.setHorizontalAlignment('center');
   sh.setFrozenRows(1);
-
-  // רוחב עמודות
-  sh.setColumnWidth(COL.ID, 50);
-  sh.setColumnWidth(COL.DATE_OPEN, 110);
-  sh.setColumnWidth(COL.TITLE, 230);
-  sh.setColumnWidth(COL.DESCRIPTION, 260);
-  sh.setColumnWidth(COL.PROJECT, 150);
-  sh.setColumnWidth(COL.OWNER, 120);
-  sh.setColumnWidth(COL.PRIORITY, 90);
-  sh.setColumnWidth(COL.STATUS, 120);
-  sh.setColumnWidth(COL.DUE_DATE, 100);
-  sh.setColumnWidth(COL.NOTES, 180);
-  sh.setColumnWidth(COL.SOURCE_LINK, 200);
-  sh.setColumnWidth(COL.EINAV_NEEDED, 110);
-  sh.setColumnWidth(COL.EINAV_STATUS, 110);
-  sh.setColumnWidth(COL.EINAV_DATE, 110);
-  sh.setColumnWidth(COL.EMAIL_SENT, 90);
 
   // ולידציות
   var maxRows = 200;
@@ -174,16 +140,7 @@ function _setupTopicsSheet(ss) {
   sh.getRange(2, COL.DUE_DATE, maxRows, 1).setNumberFormat('dd/mm/yyyy');
   sh.getRange(2, COL.EINAV_DATE, maxRows, 1).setNumberFormat('dd/mm/yyyy');
 
-  // דוגמה — שורה לדוגמה
-  var today = new Date();
-  var demoRow = [
-    1, today, 'נושא לדוגמה', 'תיאור קצר של הנושא', '', 'עידו',
-    'גבוהה', 'חדש', new Date(today.getTime() + 7*24*60*60*1000), '', '',
-    'לא', '', '', 'לא'
-  ];
-  sh.getRange(2, 1, 1, demoRow.length).setValues([demoRow]);
-
-  // עיצוב תנאי — עדיפות
+  // עיצוב תנאי
   _applyConditionalFormats(sh, maxRows);
 
   sh.setTabColor('#1a73e8');
@@ -262,19 +219,6 @@ function _setupProjectsSheet(ss) {
   hRow.setFontWeight('bold');
   hRow.setHorizontalAlignment('center');
   sh.setFrozenRows(1);
-
-  sh.setColumnWidth(1, 50);
-  sh.setColumnWidth(2, 110);
-  sh.setColumnWidth(3, 250);
-  sh.setColumnWidth(4, 300);
-  sh.setColumnWidth(5, 130);
-  sh.setColumnWidth(6, 200);
-  sh.setColumnWidth(7, 120);
-  sh.setColumnWidth(8, 100);
-  sh.setColumnWidth(9, 110);
-  sh.setColumnWidth(10, 120);
-  sh.setColumnWidth(11, 200);
-  sh.setColumnWidth(12, 120);
 
   var maxRows = 100;
   // ולידציה — מוביל
