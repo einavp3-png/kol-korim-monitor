@@ -54,28 +54,41 @@ var COL = {
   EMAIL_SENT:   15,
 };
 
-// ===== הגדרת הגיליון הראשית =====
-function setupSpreadsheet() {
+// ===== הגדרת הגיליון — שלב 1 מתוך 3 =====
+function setupPart1_Topics() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ss.setName('מעקב לשכה — קרני שומרון');
-
-  // יצירת/ניקוי לשוניות
   _ensureSheet(ss, CONFIG.SHEET_TOPICS);
   _ensureSheet(ss, CONFIG.SHEET_PROJECTS);
   _ensureSheet(ss, CONFIG.SHEET_DASHBOARD);
   _ensureSheet(ss, CONFIG.SHEET_REPORTS);
   _ensureSheet(ss, CONFIG.SHEET_LOG);
   _ensureSheet(ss, CONFIG.SHEET_SETTINGS);
-
   _setupTopicsSheet(ss);
+  SpreadsheetApp.getUi().alert('✅ שלב 1 הושלם — גיליון נושאים נוצר!\n\nכעת הרצי: setupPart2_Projects');
+}
+
+// ===== הגדרת הגיליון — שלב 2 מתוך 3 =====
+function setupPart2_Projects() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
   _setupProjectsSheet(ss);
-  _setupDashboard(ss);
-  _setupReportsSheet(ss);
   _setupLogSheet(ss);
   _setupSettingsSheet(ss);
-  _setupMenu();
+  SpreadsheetApp.getUi().alert('✅ שלב 2 הושלם — פרויקטים, לוג והגדרות נוצרו!\n\nכעת הרצי: setupPart3_Dashboard');
+}
 
-  SpreadsheetApp.getUi().alert('✅ המערכת הוגדרה בהצלחה!\n\nכעת תוכלי:\n• להוסיף נושאים בלשונית "נושאים"\n• ללחוץ "אשר נושא" לאישור עינב\n• להגדיר טריגר שבועי ממנו תישלחנה סיכומים');
+// ===== הגדרת הגיליון — שלב 3 מתוך 3 =====
+function setupPart3_Dashboard() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  _setupDashboard(ss);
+  _setupReportsSheet(ss);
+  _setupMenu();
+  SpreadsheetApp.getUi().alert('✅ ההגדרה הושלמה בהצלחה!\n\nכעת תוכלי:\n• להוסיף נושאים בלשונית "נושאים"\n• ללחוץ "אשר נושא" לאישור עינב\n• להגדיר טריגר שבועי ממנו תישלחנה סיכומים');
+}
+
+// ===== הגדרת הגיליון הראשית (נשמרת לתאימות) =====
+function setupSpreadsheet() {
+  setupPart1_Topics();
 }
 
 function _ensureSheet(ss, name) {
