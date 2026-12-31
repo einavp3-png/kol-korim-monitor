@@ -28,3 +28,8 @@ cd /home/user/kol-korim-monitor && clasp push --force
 - Script ID: `1x-CNZHEDz10PGR4Z7x4pp2nhlW_WZJHs5Z5mlvYgr8tLyVbMwE2h3Ynw`
 - Branch: `claude/task-project-tracking-sheets-l50789`
 - Sender email (שליחת סיכום שבועי): `maarav.lishka.ksh@gmail.com`
+- Web App URL (v45): `https://script.google.com/macros/s/AKfycbynVNom6cUJpte1ghFDeK-QKd34e044Tvsjtm8GyFWjA0eyHfjHVUHUBQx3ZmhcIoA7mw/exec`
+
+## אזהרה חשובה — Web App Deployment
+**אין לעדכן deployment של Web App דרך ה-API** — זה מוחק את ה-entry points ושובר את הגישה.
+כל עדכון ל-Web App צריך להיעשות מתוך עורך Apps Script בלבד (Deploy → New deployment).
