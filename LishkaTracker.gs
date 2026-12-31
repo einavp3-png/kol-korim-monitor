@@ -30,7 +30,7 @@ var CONFIG = {
   },
   SHEET_TOPICS:   'משימות',
   SHEET_PROJECTS: 'פרויקטים',
-  SHEET_DASHBOARD:'דשבורד',
+  SHEET_DASHBOARD:'דשבורד_פרויקטים',
   SHEET_LOG:      'לוג פעולות',
   SHEET_SETTINGS: 'הגדרות',
   SHEET_REPORTS:  'דוחות',
